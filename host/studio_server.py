@@ -665,12 +665,22 @@ class StudioHandler(BaseHTTPRequestHandler):
                 ver, pers, status, free_sram = struct.unpack("<BBBI", rsp)
                 self._send_json(HTTPStatus.OK, {
                     "connected": True,
+                    "board": "Vicharak Shrike-Fi",
+                    "mcu": "ESP32-S3FN8",
+                    "fpga_chip": "Renesas SLG47910",
                     "port": SESSION.port_name(),
                     "proto": ver,
                     "fpga": pers,
                     "fpga_name": PERS_NAMES.get(pers, f"0x{pers:02X}"),
                     "status": status,
                     "free_sram": free_sram,
+                    "free_internal_sram": free_sram,
+                    "mcu_sram_total_kb": 512,
+                    "mcu_dram_pool_kb": 320,
+                    "mcu_psram_mb": 0,
+                    "mcu_flash_mb": 8,
+                    "fpga_bram_bytes": 4096,
+                    "fpga_lutram_bytes": 640,
                     "wire_trace": [tr],
                 })
             except Exception as exc:

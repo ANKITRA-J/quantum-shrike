@@ -30,6 +30,10 @@ pio run -d firmware -t upload
 python3 host/studio_server.py
 ```
 
+## Target Board — Vicharak Shrike-Fi Memory Map
+- **MCU (`ESP32-S3FN8`, 240 MHz dual-core):** `512 KB` internal SRAM (`320 KB` static DRAM pool, `~264 KB` free internal heap reported at runtime), `384 KB` ROM, `8 MB` on-package QSPI Flash, **0 MB PSRAM populated on this board** *(optional up to 8 MB QSPI PSRAM on Shrike-Fi variants)*.
+- **FPGA (`Renesas ForgeFPGA SLG47910`):** `560 SLG_LUT` (6-LUT) + `560 SLG_LUTL` (shared-input 5-LUT halves = `1,120` half-LUTs), `1,120` DFFs, `0` DSPs, **`4 KiB` (`32 kb`) Block SRAM (`8 × SLG_BRAM`, 512×8 each)**, and **`640 B` (`5 kb`) Distributed LUTRAM (`40 × RBB6M`)**.
+
 ## Implemented Hardware Metrics (SLG47910)
 - **`sqc_quantum.bin`** (`20.00 MHz` PLL, `SPI_Q_WRITE_STATE` + 24-bit `cyc_cnt`): `478/560 SLG_LUT (85%)`, `102/560 SLG_LUTL (18%)`, `16/40 SLG_RAM (40%)`, `4 SLG_BRAM`, `20.51 MHz` worst-case / `29.55 MHz` typical Fmax.
 - **`sqc_mlkem.bin`** (`12.24 MHz` PLL, 256-coeff NTT/INTT): `443/560 SLG_LUT (79%)`, `94/560 SLG_LUTL (16%)`, `0/40 SLG_RAM`, `2 SLG_BRAM`, `13.22 MHz` worst-case / `19.72 MHz` typical Fmax.

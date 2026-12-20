@@ -54,12 +54,12 @@
 | Component | Verified Baseline Specification | Engineering Implication |
 | :--- | :--- | :--- |
 | **MCU** | `ESP32-S3FN8` (Dual-core Xtensa LX7 @ $240\text{ MHz}$), Wi-Fi 4 + BLE 5 | Runs circuit/PQC runtime, Keccak/SHA3, RNG shot sampling, USB CDC & Wi-Fi. |
-| **MCU SRAM / PSRAM** | `512 KB` internal SRAM; optional `8 MB` QSPI PSRAM (`U10`, unpopulated on base board) | Usable heap after Wi-Fi/FreeRTOS/USB is smaller; keep quantum state $\le 64\text{ KiB}$ (14 qubits) on base board. |
-| **MCU Flash** | `4 MB` (`W25Q32JV` / Shrike-Fi docs) or `8 MB` (Zephyr `ESP32-S3FN8` spec) — **verify with `esptool flash_id`** | Ample space for firmware + multiple `46,408`-byte FPGA bitstreams in LittleFS. |
-| **FPGA Fabric** | Renesas ForgeFPGA `SLG47910`: `1,120` LUTs (`-lut 6` in Yosys), `1,120` DFFs, **0 DSPs** | Time-multiplex datapaths; target $\le 75\%$ LUT utilization for clean routing. |
-| **FPGA BRAM** | `8 × SLG_BRAM` slices (`BRAM0..7`), each `512 × 8` (`4,096 B` total) in N (`0..3`) & S (`4..7`) banks | Read latency $22.6\text{ ns}$ ($45\text{ MHz}$ max). **`init none` in `forgefpga-flow`** (must initialize over SPI). |
-| **FPGA LUTRAM** | `40 × RBB6M` memory sites (`RAM32X1S`..`RAM64X1D`, `RAM32M`, `SRL16E`, `SRLC32E`, up to `640 B`) | Supports initial values (`init no_undef`); ideal for small instruction queues and SPI FIFOs. |
-| **FPGA Clocks** | `50 MHz` oscillator (`W0`), `SLG_PLL` (VCO $500$–$2000\text{ MHz}$), 2 clock networks (`W0/W1/N0/N1`) | Use `SLG_PLL` (`REFDIV=1, FBDIV=16, POSTDIV1=5, POSTDIV2=4`) $\rightarrow$ **$40.0\text{ MHz}$** fabric clock. |
+| **MCU SRAM / PSRAM** | `512 KB` total internal SRAM (`320 KB` static DRAM pool; `~264 KB` free internal heap at runtime); `0 MB` PSRAM on this board (optional up to `8 MB` QSPI PSRAM add-on on variants) | Verified via `esptool` & `heap_caps_get_free_size(MALLOC_CAP_INTERNAL)`. Keep quantum state $\le 64\text{ KiB}$ (`14` qubits) in internal SRAM on base Shrike-Fi. |
+| **MCU Flash** | `8 MB` on-package QSPI Flash (`ESP32-S3FN8`, verified via `esptool`) | Ample space for firmware + multiple `46,408`-byte FPGA bitstreams in LittleFS. |
+| **FPGA Fabric** | Renesas ForgeFPGA `SLG47910` (`nextpnr-himbaechel`): **`560 SLG_LUT` (6-LUT) + `560 SLG_LUTL` (paired 5-LUT halves = `1,120` half-LUTs)**, `1,120` DFFs, **0 DSPs** | Keep each personality under `560 SLG_LUT` (`<= ~85%`) for clean placement & routing. |
+| **FPGA BRAM** | `8 × SLG_BRAM` slices (`BRAM0..7`), each `512 × 8` (**`4 KiB` / `32 kb` Block SRAM total**) in N (`0..3`) & S (`4..7`) banks | Read latency $22.6\text{ ns}$ ($45\text{ MHz}$ max). **`init none` in `forgefpga-flow`** (must initialize over SPI). |
+| **FPGA LUTRAM** | `40 × RBB6M` memory sites (`RAM32X1S`..`RAM64X1D`, `RAM32M`, `SRL16E`, `SRLC32E`, **`640 B` / `5 kb` Distributed SRAM total**) | Supports initial values (`init no_undef`); ideal for small register files and SPI staging. |
+| **FPGA Clocks** | `50 MHz` oscillator (`W0`), `SLG_PLL` (VCO $500$–$2000\text{ MHz}$), 2 clock networks (`W0/W1/N0/N1`) | Actual synthesized clocks: **`20.00 MHz`** (`sqc_quantum.bin`, `20.51 MHz` worst Fmax) & **`12.24 MHz`** (`sqc_mlkem.bin`, `13.22 MHz` worst Fmax). |
 
 #### ESP32-S3 ↔ SLG47910 Interconnect (Shrike-Fi)
 *(Cross-checked against `vicharak-in/shrike/docs/shrike_pinouts.md`, `vicharak-in/shrike_arduino/src/Shrike.h`, and Zephyr `shrike_fi`.)*
