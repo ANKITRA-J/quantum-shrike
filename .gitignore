@@ -1,0 +1,13 @@
+build/
+ref/build/
+firmware/.pio/
+firmware/data/*
+!firmware/data/fpga/
+firmware/data/fpga/*
+!firmware/data/fpga/*.bin
+third_party/
+*.fst
+*.vcd
+*.o
+__pycache__/
+.DS_Store

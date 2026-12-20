@@ -1,0 +1,14 @@
+# Shrike-Fi (SLG47910) Pin Constraints for SQC-1
+# Target fabric clock is 40 MHz (SLG_PLL) to satisfy SLG_BRAM 22.6 ns (45 MHz) reads.
+
+# Enable the 50 MHz on-chip oscillator (reference input to SLG_PLL)
+set_io clk_en OSC_CTRL_EN
+
+# SPI link to ESP32-S3 (shared configuration & runtime data pins on Shrike-Fi)
+set_io spi_sck   GPIO3   # ESP32 GPIO12
+set_io spi_cs    GPIO4   # ESP32 GPIO10
+set_io spi_mosi  GPIO5   # ESP32 GPIO11
+set_io spi_miso  GPIO6   # ESP32 GPIO13
+
+# On-board FPGA status LED
+set_io led       GPIO16

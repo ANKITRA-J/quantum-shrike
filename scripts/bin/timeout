@@ -1,0 +1,12 @@
+#!/usr/bin/env python3
+import subprocess
+import sys
+
+if len(sys.argv) < 3:
+    sys.exit(2)
+secs = float(sys.argv[1])
+try:
+    res = subprocess.run(sys.argv[2:], timeout=secs)
+    sys.exit(res.returncode)
+except subprocess.TimeoutExpired:
+    sys.exit(124)
