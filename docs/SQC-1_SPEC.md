@@ -3,7 +3,9 @@
 
 **Target Board:** Vicharak Shrike-Fi (`ESP32-S3FN8` + Renesas ForgeFPGA `SLG47910`)  
 **Toolchain Foundation:** `ANKITRA-J/open-shrike` (`Project-Inkwell/forgefpga-flow`) + PlatformIO / ESP-IDF + Rust/Tauri  
-**Status:** Implementable Engineering Blueprint • 04 December 2026
+**Status** · Archived engineering proposal from 04 December 2026
+
+> The sections below preserve the original design. The shipped system uses a 20 MHz single-bank quantum engine, a 12.24 MHz NTT image, 9 resident or 12 tiled qubits, and a Python and browser interface. The 40 MHz targets, dual banks, gate queue, expanded image set and Rust/Tauri client were proposals. Use the [current protocol](PROTOCOL.md), [architecture](PROJECT_GUIDE.md) and [test procedure](TESTING.md) for the running system.
 
 > **Project Identity & Scope:** SQC-1 is a classical, FPGA-accelerated quantum-state simulator and post-quantum cryptography (PQC) learning laboratory. It models pure quantum amplitudes, interference, entanglement, and measurement mathematically on real FPGA logic without implying physical qubits or enterprise cryptographic certification.
 

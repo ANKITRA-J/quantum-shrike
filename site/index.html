@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quantum Shrike · An FPGA laboratory</title>
+  <meta name="description" content="Build a quantum circuit in your browser and explore the hardware measurements behind a 12-qubit statevector simulator.">
+  <link href="site.css" rel="stylesheet">
+</head>
+<body>
+<header>
+  <nav>
+    <a class="brand" href="#"><span></span>Quantum Shrike</a>
+    <div><a href="#board">Hardware</a><a href="#results">Results</a><a href="https://github.com/ANKITRA-J/quantum-shrike">GitHub ↗</a></div>
+  </nav>
+</header>
+<main>
+  <section id="board">
+    <article>
+      <small><i></i>SQC-1 &nbsp;/&nbsp; VICHARAK SHRIKE-FI</small>
+      <h1>Quantum circuits.<br>Small <em>silicon.</em></h1>
+      <p>Build a circuit in your browser. Then explore how a microcontroller and a tiny FPGA simulate up to 12 qubits or switch to a post-quantum cryptography lab.</p>
+      <div class="links"><a class="cta" href="studio/index.html?preset=bell">Open Studio <b>↗</b></a><a href="#results">See measurements ↓</a></div>
+      <aside>The browser demo runs locally without a board.</aside>
+    </article>
+    <figure>
+      <div class="cap"><span>01 &nbsp; / &nbsp; BOARD EXPLORER</span><span>LOGICAL VIEW</span></div>
+      <div id="pcb">
+        <svg viewBox="0 0 560 314" role="img" aria-label="Controller, FPGA and flash connected by copper traces">
+          <defs>
+            <pattern id="pins" width="15" height="15" patternUnits="userSpaceOnUse"><circle r="4.6" cx="7.5" cy="7.5" fill="#eac681"/><circle r="2" cx="7.5" cy="7.5" fill="#112322"/></pattern>
+            <pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse"><circle r=".9" cx="9" cy="9" fill="#a6d3c1" opacity=".38"/></pattern>
+            <pattern id="legs" width="8" height="8" patternUnits="userSpaceOnUse"><rect x="1" width="4.5" height="8" fill="#abbab5"/></pattern>
+          </defs>
+          <rect height="314" width="560" fill="url(#grid)"/>
+          <rect x="32" y="32" width="496" height="250" rx="15" fill="#164b43" stroke="#578277" stroke-width="2"/>
+          <path d="M60 45h435v15H60zM60 255h435v15H60z" fill="url(#pins)"/>
+          <g fill="#102621" stroke="#87aea1" stroke-width="3">
+            <circle cx="48" cy="49" r="7"/><circle cx="512" cy="49" r="7"/><circle cx="48" cy="265" r="7"/><circle cx="512" cy="265" r="7"/>
+          </g>
+          <g fill="none" stroke="#528979" stroke-width="1.7" id="tracks"></g>
+          <rect x="15" y="120" width="55" height="74" rx="6" fill="#91a6a5" stroke="#baccc9"/>
+          <path d="M20 131v52m6-52v52m31-52v52" stroke="#425b5c" stroke-width="3"/>
+          <path d="M70 148h56m-56 14h56M218 134h50l15 15h91M218 143h46l15 15h95M218 152h42l15 15h99M218 161h38l15 15h103M165 198v36h104" stroke="#85f4cb" fill="none" stroke-width="2"/>
+          <g fill="url(#legs)"><path d="M128 85h96v128h-96zM375 85h80v128h-80zM274 199h48v55h-48z"/></g>
+          <g fill="#132324" stroke="#afc4bc" stroke-width="1.2">
+            <rect x="113" y="97" width="126" height="104" rx="4"/>
+            <rect x="360" y="97" width="110" height="104" rx="4"/>
+            <rect x="259" y="209" width="80" height="35" rx="3"/>
+          </g>
+          <g fill="#d2e0d7" font-family="monospace" font-size="10">
+            <text x="39" y="219">USB</text><text x="276" y="124">SPI</text>
+            <text x="120" y="80">U1</text><text x="361" y="80">U2</text>
+            <text x="389" y="241">SQC–1 / REV 02</text>
+          </g>
+          <g fill="#9dffce"><circle cx="125" cy="109" r="3"/><circle cx="372" cy="109" r="3"/><circle cx="495" cy="103" r="4"/></g>
+        </svg>
+        <button data-chip="cpu" aria-pressed="false">ESP32-S3</button>
+        <button data-chip="fpga" aria-pressed="true">SLG47910</button>
+        <button data-chip="flash" aria-pressed="false">FLASH</button>
+      </div>
+      <figcaption aria-live="polite"><strong id="part"></strong><span id="detail"></span></figcaption>
+    </figure>
+  </section>
+  <section class="facts">
+    <div><b>9</b> FPGA-resident qubits</div>
+    <div><b>12</b> tiled qubits tested</div>
+    <div><b>2 KiB</b> active state memory on FPGA</div>
+    <div><b>197</b> NIST reference cases passed</div>
+  </section>
+  <section id="results">
+    <div>
+      <small>02 &nbsp; / &nbsp; ON-BOARD MEASUREMENTS</small>
+      <h2>Less time moving data.</h2>
+      <p>Keeping a tile on the FPGA for consecutive gates cut GHZ-10 state traffic from 76 KiB to 12 KiB. The FPGA still spent 66,560 cycles on the math.</p>
+      <a href="report.md">Read the technical report ↗</a>
+    </div>
+    <div class="chart">
+      <div class="filters">
+        <select aria-label="Circuit" id="case"><option value="ghz10">GHZ-10</option><option value="cross10">Cross-tile circuit</option></select>
+        <select aria-label="Timer" id="timer"><option value="board">Board time</option><option value="wall">With USB readback</option></select>
+      </div>
+      <div id="bars" aria-live="polite"></div>
+      <aside id="caption"></aside>
+    </div>
+  </section>
+  <section id="labs">
+    <small>03 &nbsp; / &nbsp; TRY A CIRCUIT</small>
+    <div>
+      <a href="studio/index.html?preset=bell"><b>Bell pair ↗</b><span>Measure two correlated wires.</span></a>
+      <a href="studio/index.html?preset=grover4"><b>Grover search ↗</b><span>Amplify one of sixteen states.</span></a>
+      <a href="studio/index.html?preset=ghz10"><b>GHZ-10 ↗</b><span>Explore a 1,024-state vector.</span></a>
+    </div>
+  </section>
+</main>
+<footer>Quantum Shrike &nbsp; · &nbsp; Classical simulation on programmable logic <a href="https://github.com/ANKITRA-J/quantum-shrike">Source code ↗</a></footer>
+<script src="measurements.js"></script>
+<script src="site.js"></script>
+</body>
+</html>

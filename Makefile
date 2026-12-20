@@ -1,4 +1,4 @@
-SHELL := /bin/zsh
+SHELL := /bin/sh
 CXX ?= clang++
 CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Werror -Icommon -Iref
 PYTHON ?= python3
@@ -7,7 +7,7 @@ FORGE_FLOW := third_party/forgefpga-flow
 PCF := fpga/constraints/shrike_fi.pcf
 BUILD_DIR := build
 export ENGINE ?= native
-export PATH := $(abspath scripts/bin):$(PATH)
+export PATH := $(CURDIR)/scripts/bin:$(PATH)
 
 QUANTUM_SRCS := \
 	fpga/rtl/common/slg_pll_40m.v \
@@ -27,7 +27,22 @@ MLKEM_SRCS := \
 
 all: test
 
-test: test-ref test-host
+test: test-ref test-host test-acvp test-js
+
+.PHONY: test-acvp test-js site report
+test-acvp:
+	@mkdir -p ref/build
+	$(CXX) $(CXXFLAGS) ref/test_acvp.cpp -o ref/build/test_acvp
+	gzip -dc ref/acvp.txt.gz | ./ref/build/test_acvp
+
+test-js:
+	node --test host/tests/engine.test.cjs
+
+site:
+	$(PYTHON) scripts/build_site.py
+
+report:
+	$(PYTHON) scripts/report.py
 
 sim-local:
 	@mkdir -p $(BUILD_DIR)/sim_local
@@ -53,7 +68,9 @@ test-host:
 setup-fpga:
 	@if [ ! -d "$(FORGE_FLOW)" ]; then \
 		mkdir -p third_party && \
-		git clone --recurse-submodules https://github.com/Project-Inkwell/forgefpga-flow $(FORGE_FLOW); \
+		git clone https://github.com/Project-Inkwell/forgefpga-flow $(FORGE_FLOW) && \
+		git -C $(FORGE_FLOW) checkout bfe5725837a460ccac6f1f56a611b0e9231dc6f1 && \
+		git -C $(FORGE_FLOW) submodule update --init --recursive; \
 	else \
 		echo "forgefpga-flow already present at $(FORGE_FLOW)"; \
 	fi

@@ -78,6 +78,19 @@ int main() {
         assert(!sim.overflow());
     }
 
+    for (uint8_t q = 9; q < 15; ++q) {
+        QuantumSimQ214 sim(q + 1);
+        const auto high_x = pack_uop32(QOP_X, 0, 0, 1u << q);
+        sim.apply_uop(high_x);
+        assert(sim.prob(0) == 1);
+        sim.apply_uop(pack_uop32(QOP_X, q, 0, 0));
+        sim.apply_uop(high_x);
+        assert(sim.prob((1u << q) + 1) == 1);
+        sim.apply_uop(pack_uop32(QOP_SWAP, q, 1, 1));
+        assert(sim.prob(3) == 1);
+        assert(!valid_gate(pack_uop24(QOP_X, 0, 0, 1u << q), q+1));
+        assert(!valid_gate(high_x, q));
+    }
     std::printf("[PASS] test_quantum_ref: all Q2.14 Clifford+T & Grover tests passed.\n");
     return 0;
 }

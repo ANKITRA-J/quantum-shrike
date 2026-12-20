@@ -7,6 +7,7 @@ Design invariant:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import bisect
 import cmath
 import hashlib
@@ -33,6 +34,7 @@ OP_NAMES = {
     int(p.HostOpcode.DEV_HELLO): "DEV_HELLO",
     int(p.HostOpcode.DEV_LOAD_FPGA): "DEV_LOAD_FPGA",
     int(p.HostOpcode.Q_RUN_CIRCUIT): "Q_RUN_CIRCUIT",
+    int(p.HostOpcode.Q_RUN_V2): "Q_RUN_V2",
     int(p.HostOpcode.Q_READ_RESULTS): "Q_READ_RESULTS",
     int(p.HostOpcode.Q_GET_METRICS): "Q_GET_METRICS",
     int(p.HostOpcode.PQC_MLKEM_NTT): "PQC_MLKEM_NTT",
@@ -112,7 +114,7 @@ def x25519_public(priv: bytes) -> bytes:
 
 
 def explain_quantum_result(n_qubits: int, uops: list[dict], probs: list[float], bloch_all: list[dict], max_err: float, origin: str) -> str:
-    nz = [(i, pr) for i, pr in enumerate(probs) if pr > 0.01]
+    nz = [(i, pr) for i, pr in enumerate(probs) if pr > 1e-15]
     ent = [b["qubit"] for b in bloch_all if b["entangled"]]
     top_i, top_p = max(enumerate(probs), key=lambda x: x[1])
     top_lbl = f"|{top_i:0{n_qubits}b}⟩"
@@ -130,9 +132,9 @@ def explain_quantum_result(n_qubits: int, uops: list[dict], probs: list[float], 
             return (f"You created an entangled {kind} on {src}: only |{'0'*n_qubits}⟩ and |{'1'*n_qubits}⟩ appear (50%/50%). "
                     f"Every qubit shows ◆ (purity < 1) because measuring just one qubit collapses all others together. "
                     f"Max Q2.14 rounding error vs exact f64: {max_err:.6f}.")
-    if top_p > 0.85 and len(nz) >= 2:
-        return (f"Amplitude amplification detected on {src}: {top_lbl} surged to {(top_p*100):.1f}% probability "
-                f"(while wrong answers cancelled out via destructive interference). Typical of Grover search! "
+    if 0.85 < top_p < 0.98 and len(nz) >= 2:
+        return (f"Dominant outcome on {src} — {top_lbl} has {(top_p*100):.1f}% probability "
+                f"in this state. "
                 f"Max error vs f64: {max_err:.6f}.")
     if top_p > 0.98 and not ent:
         return (f"Deterministic outcome {top_lbl} ({(top_p*100):.2f}%) on {src}. "
@@ -273,7 +275,7 @@ def _sample_shots(probs: list[float], shots: int, seed: int) -> list[int]:
     cdf[-1] = 1.0
     counts = [0] * len(probs)
     for _ in range(shots):
-        idx = bisect.bisect_left(cdf, rng.random())
+        idx = bisect.bisect_right(cdf, rng.random())
         counts[min(idx, len(counts) - 1)] += 1
     return counts
 
@@ -285,7 +287,7 @@ def _fmt_i16_hex(v: int) -> str:
 class ShrikeSession:
     def __init__(self, port: str | None) -> None:
         self._port_arg = port
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._ser = None
         self._seq = 1
         self._trace: deque[dict] = deque(maxlen=60)
@@ -295,6 +297,8 @@ class ShrikeSession:
         if self._ser is not None and self._ser.is_open:
             return self._ser
         ports = cli.find_ports()
+        if not self._port_arg and len(ports) > 1:
+            raise RuntimeError("Multiple serial devices found. Choose one with --port.")
         port = self._port_arg or (ports[0] if ports else None)
         if not port:
             raise RuntimeError("No Shrike-Fi USB serial device detected on /dev/cu.*")
@@ -308,7 +312,9 @@ class ShrikeSession:
         hdr = struct.pack("<HBBBH", p.HOST_FRAME_MAGIC, p.HOST_PROTO_VERSION, seq & 0xFF, op & 0xFF, len(payload))
         body = hdr + payload
         raw_tx = body + struct.pack("<H", p.crc16_ccitt(body))
-        for attempt in range(2):
+        # Retry only HELLO (boot chatter). Never replay a long-running job.
+        attempts = 2 if op == p.HostOpcode.DEV_HELLO else 1
+        for attempt in range(attempts):
             ser.write(b"\x00" + frame)
             for _ in range(16):
                 rx_cobs = ser.read_until(b"\x00")
@@ -323,12 +329,14 @@ class ShrikeSession:
                         if magic != p.HOST_FRAME_MAGIC or ver != p.HOST_PROTO_VERSION or len(pkt) != 9 + length:
                             continue
                         (rx_crc,) = struct.unpack("<H", pkt[7 + length : 9 + length])
+                        if rseq != seq or rop not in (op, p.HostOpcode.ERR_RSP):
+                            continue
                         if rx_crc != p.crc16_ccitt(pkt[: 7 + length]):
                             continue
                         return rseq, rop, pkt[7 : 7 + length], raw_tx, pkt
                     except ValueError:
                         continue
-            if attempt == 0:
+            if attempt + 1 < attempts:
                 time.sleep(1.2)
                 ser.reset_input_buffer()
         raise TimeoutError(f"No valid COBS reply from {ser.port}")
@@ -339,6 +347,9 @@ class ShrikeSession:
             for retry in range(2):
                 try:
                     ser = self._ensure_open()
+                    ser.timeout = 12.0 if op == p.HostOpcode.PQC_SLHDSA_DEMO else 4.0
+                    if op in (p.HostOpcode.Q_RUN_CIRCUIT, p.HostOpcode.Q_RUN_V2) and len(payload) >= 3:
+                        ser.timeout += 0.03 * payload[2] * (1 << max(0, payload[1] - 9))
                     t0 = time.perf_counter()
                     rseq, rx_op, rsp, raw_tx, raw_rx = self._raw_xfer(ser, self._seq, op, payload)
                     rtt_ms = (time.perf_counter() - t0) * 1000.0
@@ -367,7 +378,7 @@ class ShrikeSession:
                         except Exception:
                             pass
                         self._ser = None
-                    if retry == 1:
+                    if retry == 1 or op != p.HostOpcode.DEV_HELLO:
                         raise
             raise RuntimeError("Unreachable")
 
@@ -383,11 +394,11 @@ class ShrikeSession:
             return entries
         lop, lrsp, ltr = self.xfer(p.HostOpcode.DEV_LOAD_FPGA, bytes([pers]))
         entries.append(ltr)
-        if lop == p.HostOpcode.ERR_RSP:
-            raise RuntimeError(f"Failed to load FPGA personality 0x{pers:02X} (code={lrsp[0]})")
+        if lop == p.HostOpcode.ERR_RSP or len(lrsp) != 6 or lrsp[:2] != bytes([0, pers]):
+            raise RuntimeError(f"Failed to load FPGA personality 0x{pers:02X} (reply={lrsp[:2].hex()})")
         return entries
 
-    def read_chunked_state(self, n_qubits: int) -> tuple[list[tuple[int, int]], list[dict]]:
+    def read_chunked_state(self, n_qubits: int, backend: int) -> tuple[list[tuple[int, int]], list[dict]]:
         total = 1 << n_qubits
         raw_pairs: list[tuple[int, int]] = []
         entries: list[dict] = []
@@ -398,6 +409,9 @@ class ShrikeSession:
             entries.append(tr)
             if op == p.HostOpcode.ERR_RSP:
                 raise RuntimeError(f"Q_READ_RESULTS error code={rsp[0]}")
+            expected = struct.pack("<BBHH", 0, backend, off, cnt)
+            if len(rsp) != 6 + cnt * 4 or rsp[:6] != expected:
+                raise RuntimeError(f"Unexpected state chunk at offset {off}")
             for i in range(cnt):
                 im_i, re_i = struct.unpack_from("<hh", rsp, 6 + 4 * i)
                 raw_pairs.append((re_i, im_i))
@@ -408,7 +422,7 @@ class ShrikeSession:
         if self._ser is not None:
             return self._ser.port
         ports = cli.find_ports()
-        return ports[0] if ports else self._port_arg
+        return self._port_arg or (ports[0] if len(ports) == 1 else None)
 
 
 SESSION: ShrikeSession
@@ -524,9 +538,30 @@ def run_teleport(state_choice: str, seed: int) -> dict:
     }
 
 
-def _exec_quantum_on_backend(backend_name: str, n_qubits: int, uops: list[dict], shots: int, seed: int) -> dict:
-    ref_amps = sim_f64_state(n_qubits, uops)
+def readout_distribution(probs, n, rate):
+    """Independent symmetric readout errors. Amplitudes and tomography stay ideal."""
+    total = sum(probs)
+    if not total > 0:
+        raise RuntimeError("Empty state returned")
+    out = [pr / total for pr in probs]
+    if rate:
+        for q in range(n):
+            bit = 1 << q
+            for i in range(len(out)):
+                if not i & bit:
+                    a, b = out[i], out[i | bit]
+                    out[i], out[i | bit] = a + rate * (b-a), b + rate * (a-b)
+    return out
+
+
+def _exec_quantum_on_backend(backend_name, n_qubits, uops, shots, seed, noise=0., *, capture=None):
+    p.validate_circuit(n_qubits, uops)
+    if backend_name not in ("host", "fpga", "esp32", "tiled"):
+        raise ValueError("Unknown backend")
+    if not 0 <= noise <= 0.5 or not 1 <= shots <= 8192:
+        raise ValueError("Invalid noise or shots")
     t0 = time.perf_counter()
+    ref_amps = sim_f64_state(n_qubits, uops)
     metrics = {"fpga_cycles": 0, "fpga_us": 0, "spi_us": 0, "total_us": 0, "tile_ops": 0}
     wire_trace: list[dict] = []
 
@@ -546,8 +581,10 @@ def _exec_quantum_on_backend(backend_name: str, n_qubits: int, uops: list[dict],
         if n_qubits > 9 and be == p.QuantumBackend.FPGA_RESIDENT:
             be = p.QuantumBackend.FPGA_TILED
 
+        if n_qubits <= 9 and be == p.QuantumBackend.FPGA_TILED:
+            be = p.QuantumBackend.FPGA_RESIDENT
         packed = b"".join(
-            p.pack_uop24(int(u["op"]), int(u.get("target", 0)), int(u.get("swap", 0)), int(u.get("ctrl", 0)))
+            p.pack_uop32(int(u["op"]), int(u.get("target", 0)), int(u.get("swap", 0)), int(u.get("ctrl", 0)))
             for u in uops
         )
         payload = bytes([be, n_qubits, len(uops)]) + packed
@@ -558,11 +595,14 @@ def _exec_quantum_on_backend(backend_name: str, n_qubits: int, uops: list[dict],
         else:
             pers = None
 
-        op, rsp, tr = SESSION.xfer(p.HostOpcode.Q_RUN_CIRCUIT, payload)
+        op, rsp, tr = SESSION.xfer(p.HostOpcode.Q_RUN_V2, payload)
         wire_trace.append(tr)
         if op == p.HostOpcode.ERR_RSP:
-            raise RuntimeError(f"Hardware rejected Q_RUN_CIRCUIT (status code={rsp[0]})")
+            raise RuntimeError(f"Firmware rejected Q_RUN_V2 (status {rsp[0]}). Check firmware version and qubit limit.")
 
+        expected_len = 2 + (4 << n_qubits) if n_qubits <= 9 else 2
+        if len(rsp) != expected_len or rsp[:2] != bytes([0, be]):
+            raise RuntimeError("Incorrect backend or state length")
         used_backend = {0: "FPGA_RESIDENT", 1: "FPGA_TILED", 2: "ESP32_SW"}.get(rsp[1], "UNKNOWN")
         origin = "SLG47910_FPGA" if rsp[1] in (0, 1) else "ESP32_CPU"
 
@@ -573,32 +613,37 @@ def _exec_quantum_on_backend(backend_name: str, n_qubits: int, uops: list[dict],
                 im_i, re_i = struct.unpack_from("<hh", rsp, 2 + 4 * i)
                 raw_pairs.append((re_i, im_i))
         else:
-            raw_pairs, chunk_tr = SESSION.read_chunked_state(n_qubits)
+            raw_pairs, chunk_tr = SESSION.read_chunked_state(n_qubits, be)
             wire_trace.extend(chunk_tr)
 
         hw_amps = [complex(r / 16384.0, im / 16384.0) for (r, im) in raw_pairs]
         mop, mrsp, mtr = SESSION.xfer(p.HostOpcode.Q_GET_METRICS)
         wire_trace.append(mtr)
-        if mop != p.HostOpcode.ERR_RSP and len(mrsp) >= 24:
-            _, _, _, _, f_cyc, f_us, s_us, tot_us, t_ops = struct.unpack("<BBBBIIIII", mrsp[:24])
-            metrics = {
-                "fpga_cycles": f_cyc,
-                "fpga_us": f_us,
-                "spi_us": s_us,
-                "total_us": tot_us,
-                "tile_ops": t_ops,
-            }
+        if (mop != p.HostOpcode.Q_GET_METRICS or len(mrsp) != 24
+                or mrsp[:4] != bytes([0, be, n_qubits, 0])):
+            raise RuntimeError("Missing or inconsistent metrics, or arithmetic overflow")
+        _, _, _, _, f_cyc, f_us, s_us, tot_us, t_ops = struct.unpack("<BBBBIIIII", mrsp[:24])
+        metrics = {
+            "fpga_cycles": f_cyc,
+            "fpga_us": f_us,
+            "spi_us": s_us,
+            "total_us": tot_us,
+            "tile_ops": t_ops,
+        }
 
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     probs = [a.real * a.real + a.imag * a.imag for a in hw_amps]
     norm = sum(probs)
     max_err = max(abs(a - b) for a, b in zip(hw_amps, ref_amps))
-    counts = _sample_shots(probs, shots, seed)
+    if capture is not None:
+        capture.extend(raw_pairs)
+    distribution = readout_distribution(probs, n_qubits, noise)
+    counts = _sample_shots(distribution, shots, seed)
     bloch_all = [reduced_bloch(hw_amps, n_qubits, q) for q in range(n_qubits)]
 
     indexed = list(range(len(hw_amps)))
     if len(indexed) > 64:
-        indexed.sort(key=lambda i: probs[i], reverse=True)
+        indexed.sort(key=lambda i: distribution[i], reverse=True)
         indexed = sorted(indexed[:64])
 
     return {
@@ -608,6 +653,11 @@ def _exec_quantum_on_backend(backend_name: str, n_qubits: int, uops: list[dict],
         "port": SESSION.port_name() if backend_name != "host" else None,
         "n_qubits": n_qubits,
         "n_gates": len(uops),
+        "seed": seed, "total_shots": shots, "noise": noise,
+        "distribution": distribution,
+        "other_shots": shots - sum(counts[i] for i in indexed),
+        "other_prob": max(0, 1 - sum(distribution[i] for i in indexed)),
+        "active_states": sum(pr > 1e-15 for pr in probs),
         "elapsed_ms": round(elapsed_ms, 2),
         "metrics": metrics,
         "norm": round(norm, 6),
@@ -625,7 +675,7 @@ def _exec_quantum_on_backend(backend_name: str, n_qubits: int, uops: list[dict],
                 "im_raw": raw_pairs[i][1],
                 "re_hex": _fmt_i16_hex(raw_pairs[i][0]),
                 "im_hex": _fmt_i16_hex(raw_pairs[i][1]),
-                "prob": round(probs[i], 5),
+                "prob": distribution[i], "ideal_prob": probs[i],
                 "ref_prob": round(abs(ref_amps[i]) ** 2, 5),
                 "phase_deg": round(math.degrees(cmath.phase(hw_amps[i])) if probs[i] > 1e-8 else 0.0, 1),
                 "shots": counts[i],
@@ -637,6 +687,27 @@ def _exec_quantum_on_backend(backend_name: str, n_qubits: int, uops: list[dict],
     }
 
 
+def verify_quantum(n, uops):
+    fpga, cpu = [], []
+    hw = _exec_quantum_on_backend("fpga", n, uops, 1, 42, capture=fpga)
+    sw = _exec_quantum_on_backend("esp32", n, uops, 1, 42, capture=cpu)
+    if len(fpga) != 1 << n or len(cpu) != len(fpga):
+        raise RuntimeError("Incomplete verification readback")
+    errors = [i for i in range(len(fpga)) if fpga[i] != cpu[i]]
+
+    def row(i):
+        def pair(val):
+            return ",".join(_fmt_i16_hex(x) for x in val)
+        return dict(idx=i, label=f"|{i:0{n}b}⟩", fpga=pair(fpga[i]), esp32=pair(cpu[i]))
+
+    return dict(bit_exact_fpga_vs_esp32=not errors, checked=len(fpga), mismatches=len(errors),
+                first_difference=row(errors[0]) if errors else None, n_qubits=n,
+                fpga_max_err_vs_f64=hw["max_err"], fpga_cycles=hw["metrics"]["fpga_cycles"],
+                fpga_us=hw["metrics"]["fpga_us"], esp32_us=sw["metrics"]["total_us"],
+                sample_amps=[row(i) for i in range(min(len(cpu), 8))],
+                wire_trace=hw["wire_trace"] + sw["wire_trace"])
+
+
 class StudioHandler(BaseHTTPRequestHandler):
     def log_message(self, fmt: str, *args) -> None:
         return
@@ -644,13 +715,14 @@ class StudioHandler(BaseHTTPRequestHandler):
     def _send_json(self, code: int, obj: dict) -> None:
         body = json.dumps(obj).encode("utf-8")
         self.send_response(code)
+        self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self) -> None:
-        if self.path == "/" or self.path == "/index.html":
+        if self.path.partition("?")[0] in ("/", "/index.html"):
             data = HTML_PATH.read_bytes()
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -659,10 +731,21 @@ class StudioHandler(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
 
+        if self.path in ("/engine.js", "/workbench.js", "/workbench.css"):
+            data = (HTML_PATH.parent / self.path[1:]).read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/css" if self.path.endswith(".css") else "text/javascript")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
         if self.path == "/api/hello":
             try:
-                _, rsp, tr = SESSION.xfer(p.HostOpcode.DEV_HELLO)
+                op, rsp, tr = SESSION.xfer(p.HostOpcode.DEV_HELLO)
                 ver, pers, status, free_sram = struct.unpack("<BBBI", rsp)
+                if op != p.HostOpcode.DEV_HELLO or status or ver != p.HOST_PROTO_VERSION:
+                    raise RuntimeError("Unexpected HELLO response")
                 self._send_json(HTTPStatus.OK, {
                     "connected": True,
                     "board": "Vicharak Shrike-Fi",
@@ -698,8 +781,32 @@ class StudioHandler(BaseHTTPRequestHandler):
         self.send_error(HTTPStatus.NOT_FOUND)
 
     def do_POST(self) -> None:
-        length = int(self.headers.get("Content-Length", "0"))
-        req = json.loads(self.rfile.read(length) or b"{}")
+        try:
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 <= length <= 65536:
+                raise ValueError("Invalid request size")
+            req = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(req, dict):
+                raise ValueError("Expected a JSON object")
+            host_only = (self.path in ("/api/protocols/run", "/api/quantum/qiskit") or
+                         (self.path == "/api/quantum/run" and req.get("backend") == "host"))
+            # The board has one state and one metrics register. Reserve both until
+            # the entire request (including any personality swap) has completed.
+            with (contextlib.nullcontext() if host_only else SESSION._lock):
+                self._dispatch(req)
+        except (ValueError, TypeError, KeyError, OverflowError) as exc:
+            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
+
+    def _dispatch(self, req):
+        if self.path == "/api/quantum/qiskit":
+            from qiskit_bridge import compare_isolated
+            n, ops = req.get("n_qubits"), req.get("uops")
+            p.validate_circuit(n, ops)
+            try:
+                self._send_json(HTTPStatus.OK, compare_isolated(n, ops))
+            except Exception as exc:
+                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc)})
+            return
 
         if self.path == "/api/load":
             pers = p.FpgaPersonality.QUANTUM if req.get("personality", "quantum") == "quantum" else p.FpgaPersonality.MLKEM
@@ -748,43 +855,21 @@ class StudioHandler(BaseHTTPRequestHandler):
                 self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc)})
             return
 
-        if self.path == "/api/quantum/run":
-            backend_name = req.get("backend", "fpga")
-            n_qubits = max(1, min(12, int(req.get("n_qubits", 2))))
+        if self.path in ("/api/quantum/run", "/api/quantum/verify"):
+            n = req.get("n_qubits", 2)
             uops = req.get("uops", [])
-            shots = max(1, min(8192, int(req.get("shots", 1024))))
-            seed = int(req.get("seed", int(time.time() * 1000) & 0xFFFF))
+            p.validate_circuit(n, uops)
+            seed = int(req.get("seed", time.time_ns() & 0xffffffff))
             try:
-                res = _exec_quantum_on_backend(backend_name, n_qubits, uops, shots, seed)
-                self._send_json(HTTPStatus.OK, res)
-            except Exception as exc:
-                self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {
-                    "error": f"{exc} (No silent fallback performed — switch engine to 'Host f64 Sim' to run offline.)",
-                })
-            return
-
-        if self.path == "/api/quantum/verify":
-            n_qubits = max(1, min(9, int(req.get("n_qubits", 2))))
-            uops = req.get("uops", [])
-            try:
-                fpga_res = _exec_quantum_on_backend("fpga", n_qubits, uops, 1024, 42)
-                sw_res = _exec_quantum_on_backend("esp32", n_qubits, uops, 1024, 42)
-                exact_match = all(
-                    (a["re_raw"], a["im_raw"]) == (b["re_raw"], b["im_raw"])
-                    for a, b in zip(fpga_res["states"], sw_res["states"])
-                )
-                self._send_json(HTTPStatus.OK, {
-                    "bit_exact_fpga_vs_esp32": exact_match,
-                    "fpga_max_err_vs_f64": fpga_res["max_err"],
-                    "fpga_cycles": fpga_res["metrics"]["fpga_cycles"],
-                    "fpga_us": fpga_res["metrics"]["fpga_us"],
-                    "esp32_us": sw_res["metrics"]["total_us"],
-                    "sample_amps": [
-                        {"label": a["label"], "fpga": f"{a['re_hex']},{a['im_hex']}", "esp32": f"{b['re_hex']},{b['im_hex']}"}
-                        for a, b in zip(fpga_res["states"][:8], sw_res["states"][:8])
-                    ],
-                    "wire_trace": fpga_res["wire_trace"],
-                })
+                if self.path.endswith("/verify"):
+                    result = verify_quantum(n, uops)
+                else:
+                    result = _exec_quantum_on_backend(req.get("backend", "fpga"), n, uops,
+                                                       int(req.get("shots", 1024)), seed,
+                                                       float(req.get("noise", 0)))
+                self._send_json(HTTPStatus.OK, result)
+            except ValueError:
+                raise
             except Exception as exc:
                 self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc)})
             return
@@ -844,15 +929,22 @@ class StudioHandler(BaseHTTPRequestHandler):
             flags = (1 if req.get("tamper", True) else 0) | (2 if req.get("raw_kpke", False) else 0)
             noise = max(-1600, min(1600, int(req.get("noise", 0))))
             try:
+                if mode not in ("compare", "fpga", "esp32"):
+                    raise ValueError("Unknown KEM mode")
+                # Same public test inputs for the paired timing experiment only.
+                inputs = os.urandom(96) if mode == "compare" else b""
+
                 def call_kem(use_fpga: bool):
                     tr_list = SESSION.ensure_personality(p.FpgaPersonality.MLKEM) if use_fpga else []
-                    payload = struct.pack("<BBBh", param_id, 1 if use_fpga else 0, flags, noise)
+                    payload = struct.pack("<BBBh", param_id, 1 if use_fpga else 0, flags, noise) + inputs
                     op, rsp, tr = SESSION.xfer(p.HostOpcode.PQC_MLKEM_KEM, payload)
                     tr_list.append(tr)
                     if op == p.HostOpcode.ERR_RSP:
                         raise RuntimeError(f"KEM error code={rsp[0]}")
                     (status, pid, used_fpga, ss_match, fo_rej, margin,
                      ek_b, dk_b, ct_b, ntt_c, intt_c, fpga_us, spi_us, tot_us) = struct.unpack_from("<BBBBBhHHHIIIII", rsp, 0)
+                    if len(rsp) != 155 or (status, pid, used_fpga) != (0, param_id, int(use_fpga)):
+                        raise RuntimeError("Unexpected KEM result")
                     return {
                         "param_name": ["ML-KEM-512", "ML-KEM-768", "ML-KEM-1024"][pid],
                         "used_fpga": bool(used_fpga),
@@ -875,7 +967,11 @@ class StudioHandler(BaseHTTPRequestHandler):
                     hw, tr_hw = call_kem(True)
                     sw, tr_sw = call_kem(False)
                     trace = tr_hw + tr_sw
-                    self._send_json(HTTPStatus.OK, {"origin": "SLG47910_FPGA", "hw": hw, "sw": sw, "wire_trace": trace})
+                    self._send_json(HTTPStatus.OK, {
+                        "origin": "SLG47910_FPGA", "hw": hw, "sw": sw, "wire_trace": trace,
+                        "paired_match": all(hw[k] == sw[k] for k in (
+                            "ss_enc", "ss_dec", "ss_tampered", "ek_preview", "ct_preview", "noise_margin"))
+                    })
                 else:
                     use_fpga = (mode == "fpga")
                     res, trace = call_kem(use_fpga)
@@ -913,6 +1009,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                     raise RuntimeError(f"ML-KEM board error code={rsp[0]}")
                 (status, pid, used_fpga, ss_match, _fo_rej, margin,
                  ek_b, dk_b, ct_b, ntt_c, intt_c, fpga_us, spi_us, tot_us) = struct.unpack_from("<BBBBBhHHHIIIII", rsp, 0)
+                if len(rsp) != 155 or (status, pid, used_fpga) != (0, param_id, int(use_fpga)):
+                    raise RuntimeError("Unexpected hybrid result")
                 ss_kem_a = rsp[33:65]
                 ss_kem_b = rsp[65:97]
                 ct_prev = rsp[145:155].hex()
@@ -920,7 +1018,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                 comb_a = hashlib.sha3_256(ss_x_alice + ss_kem_a + alice_pub + bob_pub).hexdigest()
                 comb_b = hashlib.sha3_256(ss_x_bob + ss_kem_b + alice_pub + bob_pub).hexdigest()
 
-                # Eve outcomes under threat model
+                if comb_a != comb_b or not ss_match:
+                    raise RuntimeError("Key agreement failed")
+                # Illustrative scenario only.
                 x25519_broken = eve_quantum
                 mlkem_broken = eve_breaks_lattice
                 hybrid_broken = x25519_broken and mlkem_broken
@@ -935,8 +1035,8 @@ class StudioHandler(BaseHTTPRequestHandler):
                     "mlkem_ms": round(tot_us / 1000.0, 2),
                     "fpga_ntt_us": fpga_us,
                     "spi_us": spi_us,
-                    "client_hello_bytes": 32 + ek_b,
-                    "server_hello_bytes": 32 + ct_b,
+                    "client_material_bytes": 32 + ek_b,
+                    "server_material_bytes": 32 + ct_b,
                     "x25519_only_bytes": 32,
                     "alice_x_pub": alice_pub[:8].hex(),
                     "bob_x_pub": bob_pub[:8].hex(),
@@ -949,15 +1049,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                     "x25519_safe": not x25519_broken,
                     "mlkem_safe": not mlkem_broken,
                     "hybrid_safe": not hybrid_broken,
-                    "analysis": (
-                        "BOTH layers broke (hypothetical double breakthrough) — session key compromised."
-                        if hybrid_broken else
-                        "Even though Quantum Eve used Shor's algorithm to break X25519, the SLG47910 ML-KEM secret stays hidden, so the combined SHA3-256 hybrid session key remains SAFE!"
-                        if x25519_broken else
-                        "Even if a future math attack broke ML-KEM, classical X25519 still protects the combined hybrid key! That defense-in-depth is why Chrome, Cloudflare, Signal PQXDH, and Apple PQ3 deploy hybrid PQC today."
-                        if mlkem_broken else
-                        "No active attacker breakthrough toggled — both X25519 and ML-KEM protect the session key."
-                    ),
+                    "analysis": ("Hypothetical scenario only. Both components are assumed compromised."
+                                 if hybrid_broken else "Hypothetical scenario only. At least one component is assumed intact."
+                                 ) + " This educational exchange models key material only. No TLS connection or attack runs.",
                     "wire_trace": tr_list,
                 })
             except Exception as exc:
@@ -965,12 +1059,16 @@ class StudioHandler(BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/slhdsa/demo":
-            msg = str(req.get("message", "SQC-1 Shrike-Fi HW-SHA256")).encode("utf-8")[:200]
+            msg = str(req.get("message", "SQC-1 Shrike-Fi HW-SHA256")).encode("utf-8")
+            if len(msg) > 200 or not msg:
+                raise ValueError("Provide a message of 1–200 UTF-8 bytes")
             try:
                 op, rsp, tr = SESSION.xfer(p.HostOpcode.PQC_SLHDSA_DEMO, msg)
                 if op == p.HostOpcode.ERR_RSP:
                     self._send_json(HTTPStatus.BAD_REQUEST, {"error": f"SLH-DSA error code={rsp[0]}"})
                     return
+                if len(rsp) != 79 or rsp[0] != 0:
+                    raise RuntimeError("Unexpected SLH-DSA response")
                 (status, v_ok, t_rej, sig_b, pk_b, sk_b, kg_ms, sg_ms, vf_ms,
                  sha_s, sha_v) = struct.unpack_from("<BBBIHHIIIII", rsp, 0)
                 self._send_json(HTTPStatus.OK, {

@@ -30,7 +30,7 @@ def _open_port(port: str, baud: int):
     ser = serial.Serial()
     ser.port = port
     ser.baudrate = baud
-    ser.timeout = 1.5
+    ser.timeout = 4.0
     ser.dtr = False
     ser.rts = False
     ser.open()
@@ -44,7 +44,8 @@ def xfer_on(ser, seq: int, op: int, payload: bytes = b"") -> tuple[int, int, byt
     import time
 
     frame = p.encode_packet(seq, op, payload)
-    for attempt in range(2):
+    attempts = 2 if op == p.HostOpcode.DEV_HELLO else 1
+    for attempt in range(attempts):
         ser.write(b"\x00" + frame)
         for _ in range(12):
             raw = ser.read_until(b"\x00")
@@ -52,10 +53,12 @@ def xfer_on(ser, seq: int, op: int, payload: bytes = b"") -> tuple[int, int, byt
                 break
             if len(raw) > 1:
                 try:
-                    return p.decode_packet(raw)
+                    decoded = p.decode_packet(raw)
+                    if decoded[0] == seq and decoded[1] in (op, p.HostOpcode.ERR_RSP):
+                        return decoded
                 except ValueError:
                     continue
-        if attempt == 0:
+        if attempt + 1 < attempts:
             time.sleep(1.2)
             ser.reset_input_buffer()
     raise TimeoutError(f"No valid COBS reply from {ser.port}")
@@ -95,6 +98,13 @@ def print_state(state_bytes: bytes) -> None:
             print(f"  |{i:0{n_qubits}b}> : ({rf:+.5f}, {imf:+.5f}i)  P={prob:.5f}")
 
 
+def check_ghz(reply, n):
+    expected = [11585] + [0] * ((1 << n) - 2) + [11585]
+    if reply != bytes([0, p.QuantumBackend.FPGA_RESIDENT]) + b"".join(
+            struct.pack("<hh", 0, real) for real in expected):
+        raise RuntimeError(f"Incorrect {n}-qubit GHZ state or backend")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="SQC-1 Host CLI")
     ap.add_argument("--port", default=None, help="Serial device (auto-detected if omitted)")
@@ -116,7 +126,10 @@ def main() -> int:
             print(" ", port)
         return 0
 
-    port = args.port or (find_ports()[0] if find_ports() else None)
+    ports = find_ports()
+    if not args.port and len(ports) > 1:
+        ap.error("Multiple serial devices. Choose one with --port.")
+    port = args.port or (ports[0] if ports else None)
     if not port:
         print("Error: no Shrike-Fi USB serial device found. Pass --port or check cable/port.", file=sys.stderr)
         return 1
@@ -156,17 +169,23 @@ def main() -> int:
         try:
             _, _, rsp = xfer_on(ser, 1, p.HostOpcode.DEV_HELLO)
             ver, pers, status, free_sram = struct.unpack("<BBBI", rsp)
+            if pers != p.FpgaPersonality.QUANTUM:
+                _, op, load = xfer_on(ser, 8, p.HostOpcode.DEV_LOAD_FPGA, bytes([p.FpgaPersonality.QUANTUM]))
+                if load[:2] != bytes([0, p.FpgaPersonality.QUANTUM]):
+                    raise RuntimeError("Unable to load quantum bitstream")
             print(f"[1/6] HELLO: proto=v{ver}, fpga=0x{pers:02X}, free_sram={free_sram} B")
 
             _, op, rsp = xfer_on(ser, 2, p.HostOpcode.Q_RUN_CIRCUIT, bytes([p.QuantumBackend.FPGA_RESIDENT, 2, 2]) + build_bell_uops())
             if op == p.HostOpcode.ERR_RSP:
                 raise RuntimeError(f"FPGA Bell failed code={rsp[0]}")
+            check_ghz(rsp, 2)
             print("[2/6] FPGA Bell (|00>+|11>):")
             print_state(rsp[2:])
 
             _, op, rsp = xfer_on(ser, 3, p.HostOpcode.Q_RUN_CIRCUIT, bytes([p.QuantumBackend.FPGA_RESIDENT, 3, 3]) + build_ghz3_uops())
             if op == p.HostOpcode.ERR_RSP:
                 raise RuntimeError(f"FPGA GHZ-3 failed code={rsp[0]}")
+            check_ghz(rsp, 3)
             print("[3/6] FPGA 3-qubit GHZ (|000>+|111>):")
             print_state(rsp[2:])
 
@@ -191,6 +210,7 @@ def main() -> int:
             _, op, rsp = xfer_on(ser, 7, p.HostOpcode.Q_RUN_CIRCUIT, bytes([p.QuantumBackend.FPGA_RESIDENT, 2, 2]) + build_bell_uops())
             if op == p.HostOpcode.ERR_RSP:
                 raise RuntimeError(f"Post-reload FPGA Bell failed code={rsp[0]}")
+            check_ghz(rsp, 2)
             print(f"[6/6] Hot-swap -> Quantum (0x{loaded_pers:02X}, {load_ms} ms) + Bell re-verify OK")
             print_state(rsp[2:])
         finally:

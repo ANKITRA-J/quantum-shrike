@@ -189,23 +189,25 @@
     .hs-node.safe { border-color:#1d5d56; }
     .hs-node.broken { border-color:#7f1d1d; background:#241016; }
   </style>
+  <link rel="stylesheet" href="workbench.css">
+  <script src="engine.js"></script>
 </head>
 <body>
   <header>
     <div class="brand">
-      <strong>SQC-1 · Shrike-Fi</strong>
-      <span>Vicharak Shrike-Fi (ESP32-S3FN8 + SLG47910)</span>
+      <strong><i class="chip"></i> Quantum Shrike</strong>
+      <span>SQC-1 Studio</span>
     </div>
     <nav class="modes">
-      <button class="active" onclick="setMode('quantum', this)">Quantum Computer</button>
-      <button onclick="setMode('optical', this)">Optical Bench</button>
-      <button onclick="setMode('pqc', this)">PQC Lab</button>
+      <button class="active" onclick="setMode('quantum', this)">Circuit lab</button>
+      <button onclick="setMode('optical', this)">Optical bench</button>
+      <button onclick="setMode('pqc', this)">PQC lab</button>
     </nav>
     <div class="hw-status">
       <span id="connPill" class="badge"><i class="dot"></i>Checking board...</span>
       <button onclick="startTour()" id="guideBtn" style="border-color:#2dd4bf66;color:#5eead4;">? Guide Mode</button>
       <button onclick="pulseBoard()" id="pulseBtn" title="Executes a burst of 9-qubit gates on SLG47910 and reads hardware cycles">Pulse Board LED</button>
-      <button onclick="toggleTrace()" id="traceBtn">Wire Trace</button>
+      <button onclick="toggleTrace()" id="traceBtn">Wire trace</button>
     </div>
   </header>
 
@@ -216,6 +218,22 @@
     <!-- MODE 1: QUANTUM COMPUTER (INTERACTIVE COMPOSER)              -->
     <!-- ============================================================ -->
     <section id="mode-quantum">
+      <div class="row space actions">
+        <div class="row">
+          <strong>Circuit composer</strong>
+          <span class="mono" id="gateCount"></span>
+          <button id="undoBtn" onclick="historyStep(-1)" title="Undo (⌘/Ctrl Z)">↶ Undo</button>
+          <button id="redoBtn" onclick="historyStep(1)" title="Redo (⌘/Ctrl Shift Z)">↷ Redo</button>
+        </div>
+        <div class="row">
+          <button onclick="saveCircuit()">Save</button>
+          <select aria-label="Saved circuits" id="saved" onchange="restoreCircuit(this.value)"></select>
+          <button onclick="document.getElementById('openFile').click()">Import</button>
+          <input type="file" hidden id="openFile" accept=".json,.qasm,.qasm3,.txt" onchange="importFile(this)">
+          <button onclick="downloadCircuit()">Export JSON</button>
+          <button onclick="downloadQasm()">OpenQASM ↓</button>
+        </div>
+      </div>
       <div class="panel">
         <div class="row space" style="margin-bottom:8px;">
           <div class="row">
@@ -231,6 +249,7 @@
               <option value="qec5">Preset: 5-Qubit Bit-Flip QEC (flip q1)</option>
               <option value="ghz10">Preset: 10-Qubit Tiled GHZ (FPGA Mode B)</option>
               <option value="empty">Empty Circuit</option>
+              <option value="custom" disabled>Custom circuit</option>
             </select>
             <button onclick="addQubit()">+ Qubit</button>
             <button onclick="remQubit()">− Qubit</button>
@@ -242,9 +261,10 @@
               <option value="fpga">Engine: SLG47910 FPGA</option>
               <option value="tiled">Engine: FPGA Tiled (10–12q)</option>
               <option value="esp32">Engine: ESP32-S3 CPU</option>
-              <option value="host">Engine: Host f64 Sim (No Board)</option>
+              <option value="host">Python · f64</option>
+              <option value="browser">Browser · offline</option>
             </select>
-            <select id="shotsSel">
+            <select id="shotsSel" onchange="runAll()">
               <option value="256">256 shots</option>
               <option value="1024" selected>1024 shots</option>
               <option value="4096">4096 shots</option>
@@ -279,6 +299,21 @@
         </div>
       </div>
 
+      <div class="row space measures">
+        <div class="row">
+          <label>Seed <input type="number" id="seed" value="42" min="0" max="4294967295" onchange="runAll()"></label>
+          <label title="Independent, symmetric bit errors on each measured bit. The statevector is unchanged.">Readout noise
+            <input type="range" id="noise" min="0" max="50" value="0" oninput="document.getElementById('noiseRate').textContent=this.value+'%'" onchange="runAll()">
+            <output id="noiseRate">0%</output>
+          </label>
+        </div>
+        <div class="row">
+          <button id="qiskit" onclick="compareQiskit()">Check with Qiskit</button>
+          <button id="pin" onclick="pinExperiment()">Pin result</button>
+          <button onclick="startProfile()" id="profile">Profile ×5</button>
+        </div>
+      </div>
+      <div id="notice" role="status" class="hint"></div>
       <div class="results-grid">
         <!-- Output States -->
         <div class="panel" style="margin-bottom:0;">
@@ -286,7 +321,7 @@
             <div class="subtabs">
               <button class="active" onclick="setOutView('shots', this)">Shot Histogram</button>
               <button onclick="setOutView('prob', this)">Probabilities</button>
-              <button onclick="setOutView('hex', this)">Raw BRAM Q2.14 Hex</button>
+              <button onclick="setOutView('hex', this)">Q2.14 hex</button>
             </div>
             <button onclick="measureSingleShot()">Measure 1 Shot</button>
           </div>
@@ -328,10 +363,20 @@
           <div class="kv"><span>Board Memory (Shrike-Fi)</span><b id="rcMem" style="font-size:10px;color:var(--muted)">—</b></div>
           <div class="row" style="margin-top:10px;">
             <button onclick="verifyHardware()" style="flex:1">Verify FPGA vs ESP32</button>
-            <button onclick="toggleTrace(true)">Raw Packets →</button>
+            <button onclick="toggleTrace(true)">Packet previews →</button>
           </div>
           <div id="verifyBox" class="mono hint hidden" style="margin-top:8px;padding:7px;background:#090f1d;border:1px solid var(--line);border-radius:7px;"></div>
         </div>
+      </div>
+      <div class="panel inspector">
+        <div class="row space"><strong>Entanglement by wire</strong><span class="hint">One wire vs all others · select a bar to inspect its Bloch vector</span></div>
+        <div id="entropy"></div>
+        <div class="hint">Entropy ranges from 0 bits for a separable wire to 1 bit for a maximally entangled wire. Calculated before simulated readout noise.</div>
+      </div>
+      <div id="experiments" class="panel hidden">
+        <div class="row space"><strong>Experiment comparison</strong><div class="row">
+        <button onclick="exportReport()">Download report</button><button onclick="clearExperiments()">Clear results</button></div></div>
+        <div class="scroll"><table class="sv"><thead><tr><th>Run</th><th>Backend</th><th>Wires</th><th>Gates</th><th>Seed</th><th>Noise</th><th>Board</th><th>Wall median</th><th>p95</th><th>Tiles</th><th>Max Δ</th><th></th></tr></thead><tbody id="runs"></tbody></table></div>
       </div>
       <div id="qAnalysis" class="analysis-box"><b>Plain-English Analysis:</b> Load a preset or click wires above, then click <b>Step ▶</b> or <b>Run Circuit</b> to see what your circuit is doing on the Shrike-Fi board.</div>
     </section>
@@ -465,12 +510,12 @@
         <div class="row space">
           <div class="row">
             <button class="active pqc-btn" onclick="setPqc('threat', this)">Threat &amp; Standards</button>
-            <button class="pqc-btn" onclick="setPqc('hybrid', this)">Hybrid TLS (X25519+ML-KEM)</button>
+            <button class="pqc-btn" onclick="setPqc('hybrid', this)">Hybrid key exchange demo</button>
             <button class="pqc-btn" onclick="setPqc('kem', this)">ML-KEM (FIPS 203)</button>
             <button class="pqc-btn" onclick="setPqc('ntt', this)">7-Stage NTT</button>
             <button class="pqc-btn" onclick="setPqc('slh', this)">SLH-DSA (FIPS 205)</button>
           </div>
-          <span class="badge fpga"><i class="dot"></i>REAL BOARD PQC</span>
+          <span class="badge fpga"><i class="dot"></i>EDUCATIONAL DEMOS</span>
         </div>
       </div>
 
@@ -517,21 +562,22 @@
         </table>
       </div>
 
-      <!-- Hybrid TLS X25519 + ML-KEM -->
+      <!-- Hybrid demo X25519 + ML-KEM -->
       <div id="pqc-hybrid" class="panel hidden">
         <div class="row space" style="margin-bottom:12px;">
           <div class="row">
             <select id="hybParam">
               <option value="0">X25519 + ML-KEM-512</option>
-              <option value="1" selected>X25519 + ML-KEM-768 (Chrome / Cloudflare style)</option>
+              <option value="1" selected>X25519 + ML-KEM-768</option>
               <option value="2">X25519 + ML-KEM-1024</option>
             </select>
-            <label><input type="checkbox" id="hybEveQ" checked/> Quantum Eve (Shor breaks X25519)</label>
-            <label><input type="checkbox" id="hybEveL"/> Hypothetical Lattice Bug (breaks ML-KEM)</label>
+            <label><input type="checkbox" id="hybEveQ" checked/> Assume X25519 compromised</label>
+            <label><input type="checkbox" id="hybEveL"/> Assume ML-KEM compromised</label>
           </div>
-          <button class="primary" onclick="runHybrid()">Run Live Hybrid Handshake</button>
+          <button class="primary" onclick="runHybrid()">Run key exchange</button>
         </div>
-        <div id="hybOut" class="hint">Combines real RFC 7748 <b>X25519</b> (Curve25519) with a live <b>SLG47910 FPGA ML-KEM</b> exchange into one <code>SHA3-256</code> session key — modeling how modern browsers defeat "Harvest Now, Decrypt Later". (Educational combiner, not a full TLS record layer.)</div>
+        <p class="hint">Educational X25519 + ML-KEM demo. The switches set hypothetical outcomes. Sizes include key material only. No TLS connection is established. Use only disposable lab keys.</p>
+        <div id="hybOut" class="hint">Requires the local Studio server and a connected Shrike-Fi.</div>
       </div>
 
       <!-- ML-KEM -->
@@ -684,7 +730,7 @@
         pill.className = 'badge err'; pill.innerHTML = `<i class="dot"></i>SERVER ERR`;
       }
     }
-    function onEngineChange() { refreshHello(); runAll(); }
+    function onEngineChange() { if (!offline) refreshHello(); runAll(); }
 
     function toggleTrace(forceOpen) {
       const d = document.getElementById('traceDrawer');
@@ -696,8 +742,8 @@
       const r = await fetch('/api/trace').then(x => x.json());
       const rows = r.trace || [];
       document.getElementById('traceBody').innerHTML = rows.length ? `
-        <table><thead><tr><th>#</th><th>Time</th><th>Op</th><th>RTT</th><th>TX Raw (COBS body + CRC16)</th><th>RX Raw (body + CRC16)</th></tr></thead><tbody>` +
-        rows.map(t => `<tr><td>${t.id}</td><td>${t.ts}</td><td>${t.op}→${t.rsp_op}</td><td>${t.rtt_ms} ms</td><td style="color:#93c5fd">${t.tx_hex}</td><td style="color:#5eead4">${t.rx_hex}</td></tr>`).join('') +
+        <table><thead><tr><th>#</th><th>Time</th><th>Op</th><th>RTT</th><th>Seq</th><th>CRC TX / RX</th><th>TX preview · decoded</th><th>RX preview · decoded</th></tr></thead><tbody>` +
+        rows.map(t => `<tr><td>${t.id}</td><td>${t.ts}</td><td>${t.op}→${t.rsp_op}</td><td>${t.rtt_ms} ms</td><td>${t.seq}</td><td>${t.crc_tx} / ${t.crc_rx}</td><td style="color:#93c5fd">${t.tx_hex}</td><td style="color:#5eead4">${t.rx_hex}</td></tr>`).join('') +
         `</tbody></table>` : `<div class="hint">No packets exchanged yet.</div>`;
     }
     async function pulseBoard() {
@@ -774,23 +820,31 @@
           [{type:'X',t:3,c:[]}],[{type:'X',t:2,c:[3,4]}],[{type:'X',t:3,c:[]}],
         ];
       } else if (name === 'ghz10') {
-        nQubits = 10; eng.value = 'tiled';
+        nQubits = 10; if (eng.value === 'fpga') eng.value = 'tiled';
         cols = [[{type:'H',t:0,c:[]}]];
         for (let q = 1; q < 10; q++) cols.push([{type:'X',t:q,c:[0]}]);
       }
       nCols = cols.length;
       renderCircuit();
+      document.getElementById('presetSel').value=name;
       runAll();
     }
 
-    function addQubit() { if (nQubits < 10) { nQubits++; if (nQubits === 10) document.getElementById('engineSel').value = 'tiled'; renderCircuit(); } }
+    function addQubit() {
+      const engine = document.getElementById('engineSel');
+      if (nQubits >= (['host','browser'].includes(engine.value) ? 15 : 12))
+        return showErr('Wire limit reached. The standard board supports 12 and offline simulation supports 15.');
+      if (++nQubits === 10 && engine.value === 'fpga') engine.value = 'tiled';
+      pending=null; renderCircuit();
+    }
     function remQubit() {
       if (nQubits <= 1) return;
-      nQubits--;
-      cols = cols.map(col => col.filter(g => g.t < nQubits && (g.s === undefined || g.s < nQubits)).map(g => ({...g, c: g.c.filter(q => q < nQubits)})));
+      nQubits--; pending=null;
+      if (nQubits===9 && document.getElementById('engineSel').value==='tiled') document.getElementById('engineSel').value='fpga';
+      cols = cols.map(col => col.filter(g => g.t < nQubits && (g.s === undefined || g.s < nQubits) && !g.c.includes(nQubits)));
       renderCircuit(); runAll();
     }
-    function addCol() { cols.push([]); nCols = cols.length; renderCircuit(); }
+    function addCol() { if (nCols>=64) return showErr('Maximum 64 columns.'); cols.push([]); nCols = cols.length; renderCircuit(); }
     function clearCircuit() { cols = emptyCols(Math.max(6, nCols)); nCols = cols.length; stepCursor = null; pending = null; renderCircuit(); runAll(); }
 
     function pickTool(tool) {
@@ -824,6 +878,7 @@
         // Toggle control on the gate in column c
         if (cols[c].length === 0) return showErr('Place a gate in that column first, then add a • control dot.');
         showErr('');
+        if (cols[c].length!==1) return showErr('Use one gate in the column when adding a control.');
         const g = cols[c][0];
         if (g.t === q || g.s === q) return;
         if (g.c.includes(q)) g.c = g.c.filter(x => x !== q);
@@ -863,6 +918,7 @@
     }
 
     function renderCircuit() {
+      trackCircuit();
       const tbl = document.getElementById('circuitTbl');
       let h = '<thead><tr><th></th>';
       for (let c = 0; c < nCols; c++) {
@@ -907,7 +963,7 @@
           if (pending && pending.col === c && pending.q === q) {
             inner += `<div class="gate-box g-CTRL" style="background:#fbbf24"></div>`;
           }
-          h += `<td class="cell${sc}" onclick="cellClick(${c},${q},event)" oncontextmenu="cellClick(${c},${q},event)">${inner}</td>`;
+          h += `<td class="cell${sc}" data-col="${c}" data-q="${q}" draggable="${findGateAt(c,q)>=0}" onclick="cellClick(${c},${q},event)" oncontextmenu="cellClick(${c},${q},event)">${inner}</td>`;
         }
         const p1 = b ? b.p1 : 0;
         const ent = b && b.entangled ? ' <span style="color:#a78bfa" title="Entangled (purity < 1)">◆</span>' : '';
@@ -940,33 +996,6 @@
     }
     function runAll() { stepCursor = null; renderCircuit(); executeCircuit(null); }
 
-    async function executeCircuit(maxCol) {
-      showErr('');
-      const uops = compileUops(maxCol);
-      const body = {
-        backend: document.getElementById('engineSel').value,
-        n_qubits: nQubits,
-        shots: +document.getElementById('shotsSel').value,
-        uops,
-      };
-      const resp = await fetch('/api/quantum/run', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-      const r = await resp.json();
-      if (!resp.ok || r.error) {
-        const b = document.getElementById('originBadge');
-        b.className = 'badge err'; b.innerHTML = `<i class="dot"></i>HW ERROR`;
-        return showErr(r.error || 'Execution failed');
-      }
-      lastResult = r;
-      const bq = document.getElementById('blochQ');
-      const prevQ = Math.min(+bq.value || 0, r.bloch_all.length - 1);
-      bq.innerHTML = r.bloch_all.map((_, i) => `<option value="${i}" ${i===prevQ?'selected':''}>q${i}</option>`).join('');
-      renderCircuit();
-      renderOutputs();
-      drawBloch();
-      renderReceipt(r);
-      if (!document.getElementById('traceDrawer').classList.contains('hidden')) refreshTrace();
-    }
-
     function setOutView(v, btn) {
       outView = v;
       for (const b of document.querySelectorAll('.subtabs button')) b.classList.remove('active');
@@ -977,37 +1006,35 @@
     function renderOutputs() {
       if (!lastResult) return;
       const el = document.getElementById('outView');
-      const totalShots = lastResult.states.reduce((a, s) => a + s.shots, 0) || 1;
-      const rows = lastResult.states.filter(s => outView === 'hex' || s.prob > 0.0005 || s.shots > 0 || lastResult.states.length <= 16);
+      const totalShots = lastResult.total_shots;
+      const rows = lastResult.states.filter(s => outView === 'hex' || s.prob > 0 || s.shots > 0 || lastResult.states.length <= 16);
       if (outView === 'hex') {
         el.innerHTML = `<table class="sv"><thead><tr><th>State</th><th>re (Q2.14)</th><th>im (Q2.14)</th><th>Prob</th><th>Phase</th></tr></thead><tbody>` +
-          rows.slice(0, 32).map(s => `<tr><td>${s.label}</td><td style="color:#5eead4">${s.re_raw>=0?'+':''}${s.re_raw} (${s.re_hex})</td><td style="color:#93c5fd">${s.im_raw>=0?'+':''}${s.im_raw} (${s.im_hex})</td><td>${s.prob.toFixed(4)}</td><td>${s.phase_deg}°</td></tr>`).join('') +
-          `</tbody></table>`;
+          rows.map(s => `<tr><td>${s.label}</td><td style="color:#5eead4">${s.re_raw>=0?'+':''}${s.re_raw} (${s.re_hex})</td><td style="color:#93c5fd">${s.im_raw>=0?'+':''}${s.im_raw} (${s.im_hex})</td><td>${s.prob.toFixed(4)}</td><td>${s.phase_deg}°</td></tr>`).join('') +
+          `</tbody></table>` + (lastResult.truncated ? '<div class="hint">Top 64 states by measured probability</div>' : '');
       } else {
         el.innerHTML = rows.map(s => {
           const val = outView === 'shots' ? s.shots / totalShots : s.prob;
           const hue = ((s.phase_deg + 360) % 360).toFixed(0);
           const lbl = outView === 'shots' ? `${s.shots} (${(val*100).toFixed(1)}%)` : `${(s.prob*100).toFixed(2)}%`;
           return `<div class="bar-row"><span>${s.label}</span><div class="bar-track"><div class="bar-fill" style="width:${(val*100).toFixed(1)}%;background:hsl(${hue},78%,58%)"></div></div><span style="text-align:right">${lbl}</span></div>`;
-        }).join('') + (lastResult.truncated ? `<div class="hint" style="margin-top:6px;">Showing top 64 of ${lastResult.total_states} states</div>` : '');
+        }).join('') + (lastResult.truncated ? `<div class="hint" style="margin-top:6px;">Other states · ${lastResult.other_shots} of ${totalShots} shots · ${(100*lastResult.other_prob).toFixed(3)}% probability<br>Showing ${rows.length} of ${lastResult.total_states} states</div>` : '');
       }
     }
 
     function measureSingleShot() {
       if (!lastResult) return;
-      let r = Math.random(), acc = 0, pick = lastResult.states[0];
-      const tot = lastResult.states.reduce((a, s) => a + s.prob, 0) || 1;
-      for (const s of lastResult.states) { acc += s.prob / tot; if (r <= acc) { pick = s; break; } }
+      const idx = Shrike.pick(lastResult.distribution);
       const box = document.getElementById('shotBox');
       box.classList.remove('hidden');
-      box.textContent = `Collapsed sample (Born rule): ${pick.label}   (P = ${(pick.prob*100).toFixed(2)}%, raw ${pick.re_hex})`;
+      box.textContent = 'Sample |' + idx.toString(2).padStart(lastResult.n_qubits, '0') + '⟩ · P = ' + (100*lastResult.distribution[idx]).toFixed(4) + '%';
     }
 
     function renderReceipt(r) {
       const ob = document.getElementById('originBadge');
       if (r.origin === 'SLG47910_FPGA') { ob.className = 'badge fpga'; ob.innerHTML = `<i class="dot"></i>${r.backend} · 0x51`; }
       else if (r.origin === 'ESP32_CPU') { ob.className = 'badge esp'; ob.innerHTML = `<i class="dot"></i>ESP32-S3 CPU`; }
-      else { ob.className = 'badge host'; ob.innerHTML = `<i class="dot"></i>HOST SIM · NO BOARD`; }
+      else { ob.className = 'badge host'; ob.innerHTML = `<i class="dot"></i>${r.backend === "BROWSER_F64" ? "BROWSER SIM" : "PYTHON SIM"}`; }
       const m = r.metrics || {};
       const fpgaUs = m.fpga_us || 0, spiUs = m.spi_us || 0, totUs = Math.max(m.total_us || (r.elapsed_ms * 1000), fpgaUs + spiUs, 1);
       const espUs = Math.max(0, totUs - fpgaUs - spiUs);
@@ -1017,26 +1044,13 @@
       document.getElementById('rcCycles').textContent = m.fpga_cycles ? m.fpga_cycles.toLocaleString() : '—';
       document.getElementById('rcFpgaUs').textContent = m.fpga_us ? m.fpga_us.toLocaleString() + ' µs' : '—';
       document.getElementById('rcSpiUs').textContent = m.spi_us ? m.spi_us.toLocaleString() + ' µs' : '—';
-      document.getElementById('rcTotal').textContent = r.elapsed_ms + ' ms';
+      document.getElementById('rcTotal').textContent = (r.wall_ms ?? r.elapsed_ms) + ' ms';
       document.getElementById('rcNorm').textContent = r.norm;
-      document.getElementById('rcErr').textContent = r.max_err;
+      document.getElementById('rcErr').textContent = r.max_err ?? '—';
       document.getElementById('rcTiles').textContent = m.tile_ops || '—';
       if (r.analysis) {
-        document.getElementById('qAnalysis').innerHTML = `<b>Plain-English Analysis:</b> ${r.analysis}`;
+        document.getElementById('qAnalysis').textContent = r.analysis + (r.noise ? ' Only shot counts and measured probabilities include readout noise.' : '');
       }
-    }
-
-    async function verifyHardware() {
-      showErr('');
-      const box = document.getElementById('verifyBox');
-      box.classList.remove('hidden'); box.textContent = 'Running same circuit on SLG47910 FPGA and ESP32-S3 CPU...';
-      const r = await fetch('/api/quantum/verify', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({n_qubits: Math.min(nQubits,9), uops: compileUops(stepCursor)})}).then(x => x.json());
-      if (r.error) { box.textContent = 'ERROR: ' + r.error; return showErr(r.error); }
-      box.innerHTML = `<b style="color:${r.bit_exact_fpga_vs_esp32?'#2dd4bf':'#fbbf24'}">${r.bit_exact_fpga_vs_esp32?'PASS · BIT-EXACT Q2.14':'DIFF DETECTED'}</b><br>` +
-        `FPGA: ${r.fpga_cycles.toLocaleString()} cyc (${r.fpga_us} µs) · max Δ vs f64 = ${r.fpga_max_err_vs_f64}<br>` +
-        `ESP32: ${r.esp32_us} µs<br>` +
-        r.sample_amps.slice(0,4).map(s => `${s.label} FPGA=${s.fpga} ESP=${s.esp32}`).join('<br>');
-      if (!document.getElementById('traceDrawer').classList.contains('hidden')) refreshTrace();
     }
 
     // ---- DRAGGABLE 3D BLOCH SPHERE ----
@@ -1076,7 +1090,7 @@
       ctx.beginPath(); ctx.moveTo(ox,oy); ctx.lineTo(vx,vy); ctx.stroke();
       ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.arc(vx,vy,5.5,0,Math.PI*2); ctx.fill();
       document.getElementById('blochMeta').innerHTML =
-        `q${q}: ⟨X⟩=${b.x}  ⟨Y⟩=${b.y}  ⟨Z⟩=${b.z}  purity=${b.purity}` +
+        `q${q}: ⟨X⟩=${+b.x.toFixed(4)}  ⟨Y⟩=${+b.y.toFixed(4)}  ⟨Z⟩=${+b.z.toFixed(4)}  purity=${+b.purity.toFixed(4)}` +
         (b.entangled ? ` <span style="color:#a78bfa">· ENTANGLED</span>` : '');
     }
     const bc = document.getElementById('blochCanvas');
@@ -1142,7 +1156,7 @@
       if (kind === 'teleport') body.state = document.getElementById('tpState').value;
       if (kind === 'bb84') body.eve_rate = +document.getElementById('eveSlider').value / 100;
       if (kind === 'chsh') body.shots = +document.getElementById('chshShots').value;
-      const r = await fetch('/api/protocols/run', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(x=>x.json());
+      const r = offline ? Shrike.optical(kind, body) : await fetch('/api/protocols/run', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(x=>x.json());
       if (kind === 'teleport') {
         document.getElementById('tpRes').innerHTML =
           `<div class="panel" style="margin:0"><div class="kv"><span>Alice Bell Measure</span><b>m0=${r.alice_m0}, m1=${r.alice_m1}</b></div><div class="kv"><span>Bob Classical Fix</span><b>${r.bob_applied}</b></div><div class="kv"><span>State Fidelity</span><b style="color:var(--fpga)">${r.fidelity}</b></div></div>` +
@@ -1168,6 +1182,7 @@
       if (!resp.ok || r.error) return showErr(r.error || 'KEM failed');
       const hw = r.hw, sw = r.sw;
       document.getElementById('kemOut').innerHTML = `
+        <p>Paired test inputs · ${r.paired_match?'Outputs agree':'Outputs differ'} · Disposable lab keys only</p>
         <div class="two-col">
           <div style="background:#090f1d;border:1px solid #1d5d56;border-radius:9px;padding:12px;">
             <strong style="color:var(--fpga)">${hw.param_name} · SLG47910 FPGA (NTT/INTT)</strong>
@@ -1185,7 +1200,7 @@
             <div class="kv"><span>Key / Ciphertext Sizes</span><b>${hw.ek_bytes} / ${hw.dk_bytes} / ${hw.ct_bytes} B</b></div>
             <div class="kv"><span>Total End-to-End</span><b>${(sw.total_us/1000).toFixed(1)} ms</b></div>
             <div class="mono break hint" style="margin-top:8px;">
-              ss_enc = ${hw.ss_enc}<br>ss_dec = ${hw.ss_dec}<br>ss_tmp = ${hw.ss_tampered}
+              ss_enc = ${sw.ss_enc}<br>ss_dec = ${sw.ss_dec}<br>ss_tmp = ${sw.ss_tampered}
             </div>
           </div>
         </div>`;
@@ -1198,7 +1213,7 @@
       const r = await resp.json();
       if (!resp.ok || r.error) return showErr(r.error || 'NTT failed');
       nttStages = r.stages;
-      document.getElementById('nttMeta').innerHTML = `<span class="badge fpga"><i class="dot"></i>SLG47910</span> NTT mismatches vs FIPS 203: <b>${r.ntt_mismatches}/256</b> · INTT roundtrip mismatches: <b>${r.roundtrip_mismatches}/256</b> · ${r.elapsed_ms} ms`;
+      document.getElementById('nttMeta').innerHTML = `<span class="badge fpga"><i class="dot"></i>SLG47910</span> Seven intermediate layers computed on host · Hardware endpoint NTT mismatches vs FIPS 203: <b>${r.ntt_mismatches}/256</b> · INTT roundtrip mismatches: <b>${r.roundtrip_mismatches}/256</b> · ${r.elapsed_ms} ms`;
       drawNtt(); refreshHello();
     }
     function drawNtt() {
@@ -1260,30 +1275,30 @@
       });
       const r = await resp.json();
       if (!resp.ok || r.error) return showErr(r.error || 'Hybrid handshake failed');
-      const pctX = ((r.x25519_only_bytes / r.client_hello_bytes) * 100).toFixed(1);
+      const pctX = ((r.x25519_only_bytes / r.client_material_bytes) * 100).toFixed(1);
       document.getElementById('hybOut').innerHTML = `
         <div class="two-col" style="margin-bottom:10px;">
           <div class="hs-node ${r.x25519_safe?'safe':'broken'}">
             <b>Classical Layer · X25519 (Curve25519)</b>
             <div class="kv"><span>Key Share</span><b>32 B (${r.x25519_ms} ms)</b></div>
             <div class="kv"><span>Secret Match</span><b>${r.x25519_match?'MATCH':'FAIL'}</b></div>
-            <div class="kv"><span>Under Attacker</span><b style="color:${r.x25519_safe?'var(--fpga)':'var(--bad)'}">${r.x25519_safe?'SAFE':'BROKEN (Shor)'}</b></div>
+            <div class="kv"><span>Scenario</span><b style="color:${r.x25519_safe?'var(--fpga)':'var(--bad)'}">${r.x25519_safe?'INTACT':'ASSUMED BROKEN'}</b></div>
           </div>
           <div class="hs-node ${r.mlkem_safe?'safe':'broken'}">
             <b>Post-Quantum Layer · ${r.scheme.split(' + ')[1]} (SLG47910)</b>
-            <div class="kv"><span>Key Share / CT</span><b>${r.client_hello_bytes-32} B / ${r.server_hello_bytes-32} B (${r.mlkem_ms} ms)</b></div>
+            <div class="kv"><span>Key Share / CT</span><b>${r.client_material_bytes-32} B / ${r.server_material_bytes-32} B (${r.mlkem_ms} ms)</b></div>
             <div class="kv"><span>FPGA NTT / INTT</span><b>${r.ntt_calls} / ${r.intt_calls} calls</b></div>
-            <div class="kv"><span>Under Attacker</span><b style="color:${r.mlkem_safe?'var(--fpga)':'var(--bad)'}">${r.mlkem_safe?'SAFE':'BROKEN (Bug)'}</b></div>
+            <div class="kv"><span>Scenario</span><b style="color:${r.mlkem_safe?'var(--fpga)':'var(--bad)'}">${r.mlkem_safe?'INTACT':'ASSUMED BROKEN'}</b></div>
           </div>
         </div>
         <div class="hs-node ${r.hybrid_safe?'safe':'broken'}">
           <div class="row space">
-            <b>Combined Hybrid Session Key = SHA3-256(ss_X25519 ‖ ss_ML-KEM ‖ pubs)</b>
-            <span class="badge ${r.hybrid_safe?'fpga':'err'}"><i class="dot"></i>${r.hybrid_safe?'SESSION SAFE':'COMPROMISED'}</span>
+            <b>Combined demo value = SHA3-256(ss_X25519 ‖ ss_ML-KEM ‖ pubs)</b>
+            <span class="badge ${r.hybrid_safe?'fpga':'err'}"><i class="dot"></i>${r.hybrid_safe?'MODEL · INTACT':'MODEL · COMPROMISED'}</span>
           </div>
           <div class="mono break hint" style="margin:6px 0;">hybrid_key = ${r.ss_hybrid}<br>X25519 ss  = ${r.ss_x25519} &nbsp;|&nbsp; ML-KEM ss = ${r.ss_mlkem} &nbsp;|&nbsp; ct[0..9] = ${r.ct_preview}...</div>
-          <div class="bar-row" style="grid-template-columns:150px 1fr 80px;"><span>X25519 ClientHello</span><div class="bar-track"><div class="bar-fill" style="width:${pctX}%;background:var(--esp)"></div></div><span>32 B</span></div>
-          <div class="bar-row" style="grid-template-columns:150px 1fr 80px;"><span>Hybrid ClientHello</span><div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--fpga)"></div></div><span>${r.client_hello_bytes} B</span></div>
+          <div class="bar-row" style="grid-template-columns:150px 1fr 80px;"><span>X25519 key material</span><div class="bar-track"><div class="bar-fill" style="width:${pctX}%;background:var(--esp)"></div></div><span>32 B</span></div>
+          <div class="bar-row" style="grid-template-columns:150px 1fr 80px;"><span>Hybrid key material</span><div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--fpga)"></div></div><span>${r.client_material_bytes} B</span></div>
         </div>
         <div class="analysis-box"><b>What Just Happened:</b> ${r.analysis}</div>`;
       refreshHello();
@@ -1297,13 +1312,13 @@
       { sel:'.palette', title:'4. Place or Modify Gates', text:'Select a gate (H, X, Z, T, CNOT, SWAP, • Ctrl) and click any wire intersection. Click two wires in the same column for CNOT/CZ/SWAP, or right-click any cell to erase.' },
       { sel:'#circuitTbl', title:'5. Watch Step-by-Step Execution', text:'Use "Step ▶" to execute one column at a time on the board. Notice the ◆ marker on the right: it lights up whenever a qubit becomes entangled (purity < 1).' },
       { sel:'#blochCanvas', title:'6. Explore the 3D Bloch Sphere', text:'Drag to rotate! For a pure single qubit, the arrow sits on the sphere surface (|0⟩ top, |1⟩ bottom, |+⟩ side). When entangled, the arrow shrinks inside the sphere.' },
-      { sel:'#outView', title:'7. Read Shots, Probabilities & Raw Hex', text:'Switch to "Raw BRAM Q2.14 Hex" to see the exact 16-bit fixed-point integers coming straight out of SLG47910 memory (for example 0x2D41 = +11585 / 16384 = 0.70709).' },
+      { sel:'#outView', title:'7. Read Shots, Probabilities & Raw Hex', text:'The Q2.14 view shows raw hardware integers or a quantized preview in simulation. Single shots use every state.' },
       { sel:'#originBadge', title:'8. Execution Receipt & Verify', text:'Check FPGA Compute µs vs SPI Transfer µs and real hardware cycle counts. Click "Verify FPGA vs ESP32" to prove bit-exact match across both chips on the board.' },
       { sel:'#qAnalysis', title:'9. Plain-English Analysis', text:'Every time you run a circuit, this box translates the math into clear language: superposition, entanglement, amplitude amplification, and Q2.14 error vs exact f64.' },
-      { sel:'#traceBtn', title:'10. Inspect Live USB-UART Packets', text:'Open "Wire Trace" to see every raw hex packet, CRC-16 checksum, and roundtrip millisecond exchanged with /dev/cu.usbserial-*.' },
+      { sel:'#traceBtn', title:'10. Inspect Live USB-UART Packets', text:'Open "Wire Trace" to inspect decoded 20-byte previews, sequence numbers, CRC and round-trip latency.' },
       { mode:'optical', sel:'#mode-optical .panel', title:'11. Optical Bench (Simulated Physics)', text:'Explore one focused wave/optics model at a time: Mach–Zehnder interferometer, Malus’s Law polarization, Double-Slit dots, Teleportation, BB84 QKD, and CHSH Bell inequality.' },
       { mode:'pqc', pqc:'threat', sel:'#pqc-threat', title:'12. Post-Quantum Threat & Standards', text:'Start here to understand "Harvest Now, Decrypt Later" (Mosca’s Theorem) and which NIST standards replace RSA & ECC today (ML-KEM, ML-DSA, SLH-DSA, HQC).' },
-      { mode:'pqc', pqc:'hybrid', sel:'#pqc-hybrid', title:'13. Real Hybrid TLS (X25519 + ML-KEM)', text:'Run a live hybrid handshake combining RFC 7748 X25519 with real SLG47910 FPGA ML-KEM-768! Toggle Quantum Eve to see why Chrome, Cloudflare & Signal combine both.' },
+      { mode:'pqc', pqc:'hybrid', sel:'#pqc-hybrid', title:'13. Hybrid key exchange demo', text:'The board and host agree on demo keys. Threat toggles show hypothetical outcomes.' },
       { mode:'pqc', pqc:'kem', sel:'#pqc-kem', title:'14. ML-KEM Fault & Noise Testing', text:'Execute KeyGen → Encaps → Decaps side-by-side on SLG47910 FPGA vs ESP32-S3 CPU, flip a ciphertext bit with FO ON vs OFF, and test noise against the q/4 = 832 threshold.' },
     ];
     let tourIdx = -1;
@@ -1362,10 +1377,8 @@
       if (e.key === 'ArrowLeft') moveTour(-1);
     });
 
-    // Boot directly into Bell Pair on live Shrike-Fi
-    calcMosca();
-    refreshHello();
-    loadPreset('bell');
+
   </script>
+  <script src="workbench.js"></script>
 </body>
 </html>

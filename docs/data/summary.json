@@ -1,0 +1,50 @@
+[
+  {
+    "workload": "ghz10",
+    "version": "v1",
+    "runs": 10,
+    "board": 404.269,
+    "board95": 404.334,
+    "wall": 797.6334999999999,
+    "wall95": 800.543,
+    "spi": 399.4625,
+    "cycles": 66560.0,
+    "tiles": 19.0
+  },
+  {
+    "workload": "cross10",
+    "version": "v1",
+    "runs": 10,
+    "board": 195.794,
+    "board95": 195.868,
+    "wall": 586.6145,
+    "wall95": 589.72,
+    "spi": 189.3,
+    "cycles": 99328.0,
+    "tiles": 9.0
+  },
+  {
+    "workload": "ghz10",
+    "version": "v2",
+    "runs": 10,
+    "board": 45.3435,
+    "board95": 45.436,
+    "wall": 440.089,
+    "wall95": 442.46,
+    "spi": 41.639,
+    "cycles": 66560.0,
+    "tiles": 3.0
+  },
+  {
+    "workload": "cross10",
+    "version": "v2",
+    "runs": 10,
+    "board": 127.74,
+    "board95": 127.784,
+    "wall": 521.1995,
+    "wall95": 523.187,
+    "spi": 121.2285,
+    "cycles": 99328.0,
+    "tiles": 9.0
+  }
+]

@@ -22,7 +22,7 @@ bool ShrikeFiFPGA::begin(uint32_t cfg_spi_hz, uint32_t run_spi_hz) {
                 shrike_fi::PIN_SPI_MOSI,
                 shrike_fi::PIN_SPI_SS);
 
-    if (!LittleFS.begin(true)) {
+    if (!LittleFS.begin(false)) {
         err_ = "LittleFS mount failed";
         return false;
     }
@@ -83,7 +83,14 @@ bool ShrikeFiFPGA::loadFromLittleFS(const char* path) {
 bool ShrikeFiFPGA::spiTransfer(const uint8_t* tx, uint8_t* rx, size_t len) {
     hspi_.beginTransaction(SPISettings(run_hz_, MSBFIRST, SPI_MODE0));
     digitalWrite(shrike_fi::PIN_SPI_SS, LOW);
-    for (size_t i = 0; i < len; ++i) {
+    // Aligned whole words only. The ESP32 HAL may read a complete final word.
+    // Hold CS for the entire transaction, including any remaining bytes.
+    size_t bulk = 0;
+    if (tx && len >= 64 && ((uintptr_t(tx) | uintptr_t(rx)) & 3u) == 0) {
+        bulk = len & ~size_t(3);
+        hspi_.transferBytes(tx, rx, bulk);
+    }
+    for (size_t i = bulk; i < len; ++i) {
         uint8_t r = hspi_.transfer(tx ? tx[i] : 0x00);
         if (rx) rx[i] = r;
     }

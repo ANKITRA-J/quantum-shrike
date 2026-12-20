@@ -92,7 +92,9 @@ int main() {
     for (int i = 0; i < 48; ++i) seed48[i] = uint8_t(i + 1);
     const uint8_t test_msg[] = "SQC-1 Shrike-Fi PQC Lab";
     slh_ws->keygen(seed48);
-    slh_ws->sign(test_msg, sizeof(test_msg) - 1, opt_rand);
+    assert(!slh_ws->sign(test_msg, sizeof(test_msg) - 1, opt_rand, test_msg, 256));
+    assert(slh_ws->sign(test_msg, sizeof(test_msg) - 1, opt_rand));
+    assert(!slh_ws->verify(test_msg, sizeof(test_msg) - 1, slh_ws->sig, test_msg, 1));
     assert(slh_ws->verify(test_msg, sizeof(test_msg) - 1, slh_ws->sig));
     slh_ws->sig[100] ^= 0x80;
     assert(!slh_ws->verify(test_msg, sizeof(test_msg) - 1, slh_ws->sig));

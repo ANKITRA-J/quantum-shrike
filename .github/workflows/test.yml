@@ -1,0 +1,43 @@
+name: Verify SQC-1
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install reference and simulation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog yosys yosys-dev
+          python -m pip install -r host/requirements-qiskit.txt playwright==1.66.1
+          python -m playwright install --with-deps chromium --only-shell
+      - run: make test sim-local report site
+      - run: git diff --exit-code docs/TECHNICAL_REPORT.md docs/data/summary.json
+      - run: python scripts/check_studio.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: quantum-shrike-site
+          path: build/site
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install platformio==6.2.0
+      - run: pio run -d firmware -e shrike_fi -e shrike_fi_large
+      - uses: actions/upload-artifact@v4
+        with:
+          name: standard-app-only
+          path: firmware/.pio/build/shrike_fi/firmware.bin

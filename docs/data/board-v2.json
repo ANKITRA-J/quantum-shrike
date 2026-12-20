@@ -1,0 +1,219 @@
+{
+  "command": "v2",
+  "workloads": {
+    "ghz10": {
+      "amplitudes_checked_per_run": 1024,
+      "summary": {
+        "wall_ms": {
+          "median": 440.089,
+          "p95": 442.46
+        },
+        "board_us": {
+          "median": 45343.5,
+          "p95": 45436
+        },
+        "spi_us": {
+          "median": 41639.0,
+          "p95": 41658
+        },
+        "tiles": {
+          "median": 3.0,
+          "p95": 3
+        },
+        "cycles": {
+          "median": 66560.0,
+          "p95": 66560
+        }
+      },
+      "samples": [
+        {
+          "wall_ms": 440.632,
+          "board_us": 45436,
+          "fpga_us": 3328,
+          "spi_us": 41658,
+          "cycles": 66560,
+          "tiles": 3
+        },
+        {
+          "wall_ms": 440.319,
+          "board_us": 45344,
+          "fpga_us": 3328,
+          "spi_us": 41638,
+          "cycles": 66560,
+          "tiles": 3
+        },
+        {
+          "wall_ms": 440.769,
+          "board_us": 45332,
+          "fpga_us": 3328,
+          "spi_us": 41633,
+          "cycles": 66560,
+          "tiles": 3
+        },
+        {
+          "wall_ms": 439.859,
+          "board_us": 45345,
+          "fpga_us": 3328,
+          "spi_us": 41640,
+          "cycles": 66560,
+          "tiles": 3
+        },
+        {
+          "wall_ms": 438.233,
+          "board_us": 45343,
+          "fpga_us": 3328,
+          "spi_us": 41640,
+          "cycles": 66560,
+          "tiles": 3
+        },
+        {
+          "wall_ms": 438.558,
+          "board_us": 45346,
+          "fpga_us": 3328,
+          "spi_us": 41646,
+          "cycles": 66560,
+          "tiles": 3
+        },
+        {
+          "wall_ms": 442.46,
+          "board_us": 45332,
+          "fpga_us": 3328,
+          "spi_us": 41628,
+          "cycles": 66560,
+          "tiles": 3
+        },
+        {
+          "wall_ms": 439.643,
+          "board_us": 45347,
+          "fpga_us": 3328,
+          "spi_us": 41644,
+          "cycles": 66560,
+          "tiles": 3
+        },
+        {
+          "wall_ms": 437.017,
+          "board_us": 45341,
+          "fpga_us": 3328,
+          "spi_us": 41634,
+          "cycles": 66560,
+          "tiles": 3
+        },
+        {
+          "wall_ms": 440.53,
+          "board_us": 45342,
+          "fpga_us": 3328,
+          "spi_us": 41638,
+          "cycles": 66560,
+          "tiles": 3
+        }
+      ]
+    },
+    "cross10": {
+      "amplitudes_checked_per_run": 1024,
+      "summary": {
+        "wall_ms": {
+          "median": 521.1995,
+          "p95": 523.187
+        },
+        "board_us": {
+          "median": 127740.0,
+          "p95": 127784
+        },
+        "spi_us": {
+          "median": 121228.5,
+          "p95": 121264
+        },
+        "tiles": {
+          "median": 9.0,
+          "p95": 9
+        },
+        "cycles": {
+          "median": 99328.0,
+          "p95": 99328
+        }
+      },
+      "samples": [
+        {
+          "wall_ms": 521.011,
+          "board_us": 127737,
+          "fpga_us": 4966,
+          "spi_us": 121227,
+          "cycles": 99328,
+          "tiles": 9
+        },
+        {
+          "wall_ms": 519.437,
+          "board_us": 127722,
+          "fpga_us": 4966,
+          "spi_us": 121213,
+          "cycles": 99328,
+          "tiles": 9
+        },
+        {
+          "wall_ms": 522.801,
+          "board_us": 127743,
+          "fpga_us": 4966,
+          "spi_us": 121234,
+          "cycles": 99328,
+          "tiles": 9
+        },
+        {
+          "wall_ms": 522.754,
+          "board_us": 127767,
+          "fpga_us": 4966,
+          "spi_us": 121257,
+          "cycles": 99328,
+          "tiles": 9
+        },
+        {
+          "wall_ms": 521.388,
+          "board_us": 127757,
+          "fpga_us": 4966,
+          "spi_us": 121234,
+          "cycles": 99328,
+          "tiles": 9
+        },
+        {
+          "wall_ms": 519.592,
+          "board_us": 127718,
+          "fpga_us": 4966,
+          "spi_us": 121206,
+          "cycles": 99328,
+          "tiles": 9
+        },
+        {
+          "wall_ms": 521.627,
+          "board_us": 127748,
+          "fpga_us": 4966,
+          "spi_us": 121230,
+          "cycles": 99328,
+          "tiles": 9
+        },
+        {
+          "wall_ms": 520.098,
+          "board_us": 127730,
+          "fpga_us": 4966,
+          "spi_us": 121221,
+          "cycles": 99328,
+          "tiles": 9
+        },
+        {
+          "wall_ms": 523.187,
+          "board_us": 127784,
+          "fpga_us": 4966,
+          "spi_us": 121264,
+          "cycles": 99328,
+          "tiles": 9
+        },
+        {
+          "wall_ms": 517.479,
+          "board_us": 127729,
+          "fpga_us": 4966,
+          "spi_us": 121222,
+          "cycles": 99328,
+          "tiles": 9
+        }
+      ]
+    }
+  }
+}

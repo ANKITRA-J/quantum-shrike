@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <vector>
+#include <stdexcept>
 #include "sqc_protocol.h"
 
 namespace sqc {
@@ -30,7 +31,7 @@ public:
     int16_t csd_inv_sqrt2(int32_t v18) {
         // v18 is Q3.14 signed 18-bit value
         int64_t x = v18;
-        int64_t prod = (x << 14) - (x << 12) - (x << 10) + (x << 8) + (x << 6) + x;
+        int64_t prod = x * Q214_INV_SQRT2;
         int64_t rounded = (prod >= 0)
                               ? ((prod + (1LL << 13)) >> 14)
                               : -(((-prod) + (1LL << 13)) >> 14);
@@ -45,11 +46,9 @@ public:
         return static_cast<int16_t>(rounded);
     }
 
-    void apply_uop(uint32_t uop24) {
-        uint8_t  op      = (uop24 >> 20) & 0xF;
-        uint8_t  target  = (uop24 >> 16) & 0xF;
-        uint8_t  swap_q2 = (uop24 >> 12) & 0xF;
-        uint16_t ctrl    = (uop24 >> 3) & 0x1FF;
+    void apply_uop(uint32_t word) {
+        if (!valid_gate(word, n_qubits_)) throw std::invalid_argument("Invalid quantum operation");
+        const auto [op, target, swap_q2, ctrl] = decode_gate(word);
 
         if (op == QOP_INIT_ZERO) {
             init_zero();

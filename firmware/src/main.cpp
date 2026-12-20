@@ -12,7 +12,11 @@ static uint8_t g_personality = sqc::FPGA_NONE;
 
 // ---- Quantum State & Telemetry (static to avoid 8 KB loopTask stack overflow) ----
 struct SwAmp { int16_t re; int16_t im; };
-static SwAmp g_sw_state[4096]; // up to 12 qubits (16 KiB)
+#ifndef SQC_MAX_QUBITS
+#define SQC_MAX_QUBITS 12
+#endif
+static_assert(SQC_MAX_QUBITS >= 12 && SQC_MAX_QUBITS <= 15, "Unsupported state width");
+static SwAmp g_sw_state[1u << SQC_MAX_QUBITS];
 static uint8_t g_last_n_qubits = 0;
 static struct QuantumMetrics {
     uint8_t  backend     = sqc::BACKEND_ESP32_SW;
@@ -25,8 +29,8 @@ static struct QuantumMetrics {
     uint32_t tile_ops    = 0;
 } g_metrics;
 
-static uint8_t g_spi_tx[2056];
-static uint8_t g_spi_rx[2056];
+alignas(4) static uint8_t g_spi_tx[2056];
+alignas(4) static uint8_t g_spi_rx[2056];
 static uint8_t g_rsp_buf[4096];
 
 // ---- PQC Workspaces (static) ----
@@ -35,24 +39,20 @@ static sqc::slhdsa::Workspace   g_slh_ws;
 
 static int16_t sw_csd_inv_sqrt2(int32_t v18) {
     int64_t x = v18;
-    int64_t prod = (x << 14) - (x << 12) - (x << 10) + (x << 8) + (x << 6) + x;
+    int64_t prod = x * sqc::Q214_INV_SQRT2;
     int64_t rnd = (prod >= 0) ? ((prod + (1LL << 13)) >> 14) : -(((-prod) + (1LL << 13)) >> 14);
     if (rnd > 32767) return 32767;
     if (rnd < -32768) return -32768;
     return (int16_t)rnd;
 }
 
-static void sw_run_circuit(uint8_t n_qubits, uint8_t n_uops, const uint8_t* uops_le) {
+static void sw_run_circuit(uint8_t n_qubits, uint8_t n_uops, const sqc::Gate* gates) {
     size_t n = size_t{1} << n_qubits;
     memset(g_sw_state, 0, n * sizeof(SwAmp));
     g_sw_state[0].re = sqc::Q214_ONE;
 
     for (uint8_t u = 0; u < n_uops; ++u) {
-        uint32_t w = (uint32_t)uops_le[3*u] | ((uint32_t)uops_le[3*u+1] << 8) | ((uint32_t)uops_le[3*u+2] << 16);
-        uint8_t  op   = (w >> 20) & 0xF;
-        uint8_t  tgt  = (w >> 16) & 0xF;
-        uint8_t  swp  = (w >> 12) & 0xF;
-        uint16_t ctrl = (w >> 3) & 0x1FF;
+        const auto [op, tgt, swp, ctrl] = gates[u];
 
         if (op == sqc::QOP_INIT_ZERO) {
             memset(g_sw_state, 0, n * sizeof(SwAmp));
@@ -120,7 +120,7 @@ static bool fpga_q_send_native_gate(uint8_t gop, uint16_t tmask, uint16_t ctrl,
         uint32_t comp_us = cyc / 20U; // 20 MHz SLG_PLL
         spi_us_acc += (dt > comp_us) ? (dt - comp_us) : 0;
     }
-    return ok;
+    return ok && id == sqc::FPGA_QUANTUM;
 }
 
 static bool fpga_q_exec_expanded(uint8_t gop, uint16_t tmask, uint16_t smask, uint16_t ctrl,
@@ -177,7 +177,7 @@ static void fpga_q_read_tile(SwAmp* dst, uint16_t count, uint32_t& spi_us_acc) {
     }
 }
 
-static bool fpga_run_tiled(uint8_t n_qubits, uint8_t n_uops, const uint8_t* uops_le,
+static bool fpga_run_tiled(uint8_t n_qubits, uint8_t n_uops, const sqc::Gate* gates,
                            uint32_t& cyc_acc, uint32_t& spi_us_acc, uint32_t& tile_ops) {
     static SwAmp tile_buf[512];
     static uint16_t pair_i0[256];
@@ -194,11 +194,7 @@ static bool fpga_run_tiled(uint8_t n_qubits, uint8_t n_uops, const uint8_t* uops
     spi_us_acc += micros() - t0;
 
     for (uint8_t u = 0; u < n_uops; ++u) {
-        uint32_t w = (uint32_t)uops_le[3*u] | ((uint32_t)uops_le[3*u+1] << 8) | ((uint32_t)uops_le[3*u+2] << 16);
-        uint8_t  gop  = (w >> 20) & 0xF;
-        uint8_t  tgt  = (w >> 16) & 0xF;
-        uint8_t  swp  = (w >> 12) & 0xF;
-        uint16_t ctrl = (w >> 3) & 0x1FF;
+        const auto [gop, tgt, swp, ctrl] = gates[u];
 
         if (gop == sqc::QOP_INIT_ZERO) {
             memset(g_sw_state, 0, n * sizeof(SwAmp));
@@ -207,19 +203,34 @@ static bool fpga_run_tiled(uint8_t n_qubits, uint8_t n_uops, const uint8_t* uops
         }
         if (gop == sqc::QOP_NOP) continue;
 
-        bool cross_hi = (tgt >= 9) || (gop == sqc::QOP_SWAP && swp >= 9);
-        if (!cross_hi) {
-            uint16_t ctrl_hi = ctrl & ~0x1FFu;
-            uint16_t ctrl_lo = ctrl & 0x1FFu;
-            uint16_t tmask = (uint16_t)(1U << tgt);
-            uint16_t smask = (uint16_t)(1U << swp);
+        // Operations within the same tile commute with operations in other tiles.
+        // Preserve order inside each tile and flush before a reset or cross-tile gate.
+        auto local = [](const sqc::Gate& g) {
+            return g.op != sqc::QOP_INIT_ZERO && g.target < 9 &&
+                   (g.op != sqc::QOP_SWAP || g.swap < 9);
+        };
+        if (local(gates[u])) {
+            uint8_t end = u + 1;
+            while (end < n_uops && local(gates[end])) ++end;
             for (size_t base = 0; base < n; base += 512) {
-                if ((base & ctrl_hi) != ctrl_hi) continue;
-                fpga_q_write_tile(&g_sw_state[base], 512, spi_us_acc);
-                if (!fpga_q_exec_expanded(gop, tmask, smask, ctrl_lo, cyc_acc, spi_us_acc)) return false;
-                fpga_q_read_tile(&g_sw_state[base], 512, spi_us_acc);
-                ++tile_ops;
+                bool loaded = false;
+                for (uint8_t v = u; v < end; ++v) {
+                    const auto& g = gates[v];
+                    uint16_t high = g.ctrl & ~0x1ffu;
+                    if (g.op == sqc::QOP_NOP || (base & high) != high) continue;
+                    if (!loaded) {
+                        fpga_q_write_tile(&g_sw_state[base], 512, spi_us_acc);
+                        loaded = true;
+                    }
+                    if (!fpga_q_exec_expanded(g.op, 1u << g.target, 1u << g.swap,
+                                              g.ctrl & 511, cyc_acc, spi_us_acc)) return false;
+                }
+                if (loaded) {
+                    fpga_q_read_tile(&g_sw_state[base], 512, spi_us_acc);
+                    ++tile_ops;
+                }
             }
+            u = end - 1;
         } else {
             // Pair up non-adjacent amplitudes into [0..255] and [256..511], execute on FPGA target bit 8 (0x100)
             size_t tbit = size_t{1} << tgt;
@@ -227,6 +238,9 @@ static bool fpga_run_tiled(uint8_t n_qubits, uint8_t n_uops, const uint8_t* uops
             uint16_t pcnt = 0;
             auto flush_pairs = [&]() -> bool {
                 if (pcnt == 0) return true;
+                // Partial tiles need deterministic padding. Only scatter valid lanes.
+                memset(tile_buf + pcnt, 0, (256 - pcnt) * sizeof(SwAmp));
+                memset(tile_buf + 256 + pcnt, 0, (256 - pcnt) * sizeof(SwAmp));
                 fpga_q_write_tile(tile_buf, 512, spi_us_acc);
                 uint8_t eff_op = (gop == sqc::QOP_SWAP) ? static_cast<uint8_t>(sqc::QOP_X) : gop;
                 if (!fpga_q_exec_expanded(eff_op, 0x100, 0, 0, cyc_acc, spi_us_acc)) return false;
@@ -298,7 +312,7 @@ static void fpga_mlkem_transform(uint16_t* coeffs, void* ctx_ptr, bool is_intt) 
     uint8_t run_cmd[2] = {(uint8_t)(is_intt ? sqc::SPI_K_RUN_INTT : sqc::SPI_K_RUN_NTT), 0x00};
     g_fpga.spiTransfer(run_cmd, nullptr, 2);
     uint8_t id = 0;
-    if (!g_fpga.pollReady(id)) {
+    if (!g_fpga.pollReady(id) || id != sqc::FPGA_MLKEM) {
         ctx->failed = true;
         return;
     }
@@ -323,7 +337,7 @@ static void fpga_intt_cb(uint16_t* c, void* ctx) { fpga_mlkem_transform(c, ctx, 
 
 // ---- COBS Serial Framing ----
 static uint8_t g_rx_raw[sqc::HOST_MAX_PAYLOAD + 32];
-static uint8_t g_rx_dec[sqc::HOST_MAX_PAYLOAD + 16];
+static uint8_t g_rx_dec[sizeof(g_rx_raw)];
 static uint8_t g_tx_raw[sqc::HOST_MAX_PAYLOAD + 16];
 static uint8_t g_tx_enc[sqc::HOST_MAX_PAYLOAD + 32];
 static size_t  g_rx_len = 0;
@@ -409,7 +423,7 @@ static void handle_frame(const uint8_t* pkt, size_t n) {
     uint8_t  seq = pkt[3];
     uint8_t  op  = pkt[4];
     uint16_t len = (uint16_t)pkt[5] | ((uint16_t)pkt[6] << 8);
-    if (n != (size_t)(9 + len)) return;
+    if (len > sqc::HOST_MAX_PAYLOAD || n != (size_t)(9 + len)) return;
 
     uint16_t rx_crc   = (uint16_t)pkt[7 + len] | ((uint16_t)pkt[8 + len] << 8);
     uint16_t calc_crc = sqc::crc16_ccitt(pkt, 7 + len);
@@ -434,13 +448,14 @@ static void handle_frame(const uint8_t* pkt, size_t n) {
             else if (payload[0] == sqc::FPGA_MLKEM) path = "/fpga/sqc_mlkem.bin";
             else { send_err(seq, sqc::STATUS_ERR_BAD_PARAM); break; }
 
+            g_personality = sqc::FPGA_NONE;
             if (!g_fpga.loadFromLittleFS(path)) {
                 send_err(seq, sqc::STATUS_ERR_FPGA_LOAD);
                 break;
             }
             apply_personality_spi_hz(payload[0]);
             uint8_t id = 0;
-            if (!g_fpga.pollReady(id)) {
+            if (!g_fpga.pollReady(id) || id != payload[0]) {
                 send_err(seq, sqc::STATUS_ERR_FPGA_DOWN);
                 break;
             }
@@ -451,22 +466,37 @@ static void handle_frame(const uint8_t* pkt, size_t n) {
             send_reply(seq, op, rsp, sizeof(rsp));
             break;
         }
-        case sqc::HOST_Q_RUN_CIRCUIT: {
+        case sqc::HOST_Q_RUN_CIRCUIT:
+        case sqc::HOST_Q_RUN_V2: {
             if (len < 3) { send_err(seq, sqc::STATUS_ERR_BAD_PARAM); break; }
             uint8_t backend  = payload[0];
             uint8_t n_qubits = payload[1];
             uint8_t n_uops   = payload[2];
-            if (len != (uint16_t)(3 + 3 * n_uops) || n_qubits == 0 || n_qubits > 12 || n_uops > 64) {
+            const uint8_t stride = op == sqc::HOST_Q_RUN_V2 ? 4 : 3;
+            if (len != 3 + stride * n_uops || n_qubits == 0 || n_qubits > SQC_MAX_QUBITS ||
+                n_uops > 64 || (backend == sqc::BACKEND_FPGA_TILED && n_qubits <= 9) ||
+                (backend == sqc::BACKEND_FPGA_RESIDENT && n_qubits > 9)) {
                 send_err(seq, sqc::STATUS_ERR_BAD_PARAM);
                 break;
             }
+            static sqc::Gate gates[64];
+            bool valid = true;
+            for (uint8_t u = 0; u < n_uops; ++u) {
+                const uint8_t* src = payload + 3 + stride * u;
+                uint32_t w = src[0] | (uint32_t(src[1]) << 8) | (uint32_t(src[2]) << 16);
+                if (stride == 4) w |= uint32_t(src[3]) << 24;
+                if (!sqc::valid_gate(w, n_qubits)) { valid = false; break; }
+                gates[u] = sqc::decode_gate(w);
+            }
+            if (!valid) { send_err(seq, sqc::STATUS_ERR_BAD_PARAM); break; }
 
             uint32_t t_start = micros();
             uint32_t cyc_acc = 0, spi_us_acc = 0, tile_ops = 0;
-            g_last_n_qubits = n_qubits;
+            g_last_n_qubits = 0;
 
             if (backend == sqc::BACKEND_ESP32_SW) {
-                sw_run_circuit(n_qubits, n_uops, payload + 3);
+                sw_run_circuit(n_qubits, n_uops, gates);
+                g_last_n_qubits = n_qubits;
                 g_metrics = {backend, n_qubits, 0, 0, 0, 0, micros() - t_start, 0};
                 if (n_qubits <= 9) {
                     size_t amp_cnt = size_t{1} << n_qubits;
@@ -494,10 +524,11 @@ static void handle_frame(const uint8_t* pkt, size_t n) {
             }
 
             if (backend == sqc::BACKEND_FPGA_TILED && n_qubits >= 10) {
-                if (!fpga_run_tiled(n_qubits, n_uops, payload + 3, cyc_acc, spi_us_acc, tile_ops)) {
+                if (!fpga_run_tiled(n_qubits, n_uops, gates, cyc_acc, spi_us_acc, tile_ops)) {
                     send_err(seq, sqc::STATUS_ERR_FPGA_DOWN);
                     break;
                 }
+                g_last_n_qubits = n_qubits;
                 g_metrics = {backend, n_qubits, 0, cyc_acc, cyc_acc / 20U, spi_us_acc, micros() - t_start, tile_ops};
                 uint8_t rsp[2] = {sqc::STATUS_OK, backend};
                 send_reply(seq, op, rsp, 2);
@@ -515,22 +546,18 @@ static void handle_frame(const uint8_t* pkt, size_t n) {
             g_fpga.spiTransfer(init_cmd, nullptr, 1);
             uint8_t id = 0;
             uint32_t cyc = 0;
-            if (!g_fpga.readQuantumTelemetry(id, cyc)) {
+            if (!g_fpga.readQuantumTelemetry(id, cyc) || id != sqc::FPGA_QUANTUM) {
                 send_err(seq, sqc::STATUS_ERR_FPGA_DOWN);
                 break;
             }
             cyc_acc += cyc;
-            spi_us_acc += micros() - ts0;
+            const uint32_t init_elapsed = micros() - ts0;
+            if (init_elapsed > cyc / 20U) spi_us_acc += init_elapsed - cyc / 20U;
 
             bool gate_ok = true;
             for (uint8_t u = 0; u < n_uops && gate_ok; ++u) {
-                uint32_t w = (uint32_t)payload[3 + 3 * u + 0] |
-                             ((uint32_t)payload[3 + 3 * u + 1] << 8) |
-                             ((uint32_t)payload[3 + 3 * u + 2] << 16);
-                uint8_t  gop   = (w >> 20) & 0xF;
-                uint8_t  tgt   = (w >> 16) & 0xF;
-                uint8_t  swp   = (w >> 12) & 0xF;
-                uint16_t ctrl  = (w >> 3) & 0x1FF;
+                const auto [gop, tgt, swp, ctrl] = gates[u];
+                if (gop == sqc::QOP_NOP) continue;
                 if (gop == sqc::QOP_INIT_ZERO) {
                     g_fpga.spiTransfer(init_cmd, nullptr, 1);
                     gate_ok = g_fpga.readQuantumTelemetry(id, cyc);
@@ -544,7 +571,8 @@ static void handle_frame(const uint8_t* pkt, size_t n) {
 
             uint16_t amp_cnt = (uint16_t)(1U << n_qubits);
             fpga_q_read_tile(g_sw_state, amp_cnt, spi_us_acc);
-            g_metrics = {backend, n_qubits, 0, cyc_acc, cyc_acc / 20U, spi_us_acc, micros() - t_start, 1};
+            g_last_n_qubits = n_qubits;
+            g_metrics = {backend, n_qubits, 0, cyc_acc, cyc_acc / 20U, spi_us_acc, micros() - t_start, 0};
 
             g_rsp_buf[0] = sqc::STATUS_OK;
             g_rsp_buf[1] = backend;
@@ -607,12 +635,12 @@ static void handle_frame(const uint8_t* pkt, size_t n) {
             uint8_t run_cmd[2] = {(uint8_t)(op == sqc::HOST_PQC_MLKEM_INTT ? sqc::SPI_K_RUN_INTT : sqc::SPI_K_RUN_NTT), 0x00};
             g_fpga.spiTransfer(run_cmd, nullptr, 2);
             uint8_t id = 0;
-            if (!g_fpga.pollReady(id)) { send_err(seq, sqc::STATUS_ERR_FPGA_DOWN); break; }
+            if (!g_fpga.pollReady(id) || id != sqc::FPGA_MLKEM) { send_err(seq, sqc::STATUS_ERR_FPGA_DOWN); break; }
 
             if (op == sqc::HOST_PQC_MLKEM_DEMO) {
                 run_cmd[0] = sqc::SPI_K_RUN_INTT;
                 g_fpga.spiTransfer(run_cmd, nullptr, 2);
-                if (!g_fpga.pollReady(id)) { send_err(seq, sqc::STATUS_ERR_FPGA_DOWN); break; }
+                if (!g_fpga.pollReady(id) || id != sqc::FPGA_MLKEM) { send_err(seq, sqc::STATUS_ERR_FPGA_DOWN); break; }
             }
             uint32_t dt_us = micros() - t0_us;
 
@@ -640,7 +668,7 @@ static void handle_frame(const uint8_t* pkt, size_t n) {
         }
         case sqc::HOST_PQC_MLKEM_KEM: {
             // Payload: param_id[1], use_fpga[1], flags[1], noise_sigma[2 LE], optional seed[96]
-            if (len < 5) { send_err(seq, sqc::STATUS_ERR_BAD_PARAM); break; }
+            if (len != 5 && len != 101) { send_err(seq, sqc::STATUS_ERR_BAD_PARAM); break; }
             uint8_t param_id = payload[0];
             uint8_t use_fpga = payload[1];
             uint8_t flags    = payload[2];
@@ -722,6 +750,7 @@ static void handle_frame(const uint8_t* pkt, size_t n) {
             break;
         }
         case sqc::HOST_PQC_SLHDSA_DEMO: {
+            if (len > 200) { send_err(seq, sqc::STATUS_ERR_BAD_PARAM); break; }
             static uint8_t seed48[48], opt_rand[16], default_msg[] = "SQC-1 Shrike-Fi HW-SHA256";
             const uint8_t* msg = len ? payload : default_msg;
             size_t msg_len     = len ? len : (sizeof(default_msg) - 1);
@@ -733,7 +762,7 @@ static void handle_frame(const uint8_t* pkt, size_t n) {
             uint32_t kg_ms = millis() - t0;
 
             uint32_t t1 = millis();
-            g_slh_ws.sign(msg, msg_len, opt_rand);
+            if (!g_slh_ws.sign(msg, msg_len, opt_rand)) { send_err(seq, sqc::STATUS_ERR_BAD_PARAM); break; }
             uint32_t sg_ms = millis() - t1;
             uint32_t sha_sign = g_slh_ws.hash_calls;
 
@@ -781,7 +810,7 @@ void setup() {
     if (fs_ok && g_fpga.loadFromLittleFS("/fpga/sqc_quantum.bin")) {
         apply_personality_spi_hz(sqc::FPGA_QUANTUM);
         uint8_t id = 0;
-        if (g_fpga.pollReady(id)) {
+        if (g_fpga.pollReady(id) && id == sqc::FPGA_QUANTUM) {
             g_personality = id;
             digitalWrite(shrike_fi::PIN_MCU_LED, HIGH);
         }

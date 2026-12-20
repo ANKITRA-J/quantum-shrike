@@ -20,10 +20,10 @@ module sqc_mlkem_tb;
         rx = 8'd0;
         for (b = 7; b >= 0; b = b - 1) begin
             spi_mosi = tx[b];
-            #500;
+            #333.333;
             spi_sck = 1'b1;
             rx[b] = spi_miso;
-            #500;
+            #333.333;
             spi_sck = 1'b0;
         end
     end
@@ -58,17 +58,12 @@ module sqc_mlkem_tb;
     initial begin
         #25000;
 
-        // 1. LOAD_TWIDDLES (0x10): 128 zetas + 128 gammas (256 x u16 LE)
+        // 1. LOAD_TWIDDLES (0x10): 128 zetas (128 x u16 LE) at 1.5 MHz
         spi_cs = 1'b0; #200;
         spi_byte(8'h10, rx);
         if (rx !== 8'h4A) begin $display("Expected READY 0x4A, got 0x%02x", rx); $fatal(1); end
         for (k = 0; k < 128; k = k + 1) begin
             word = {4'd0, mod_pow17({1'b0, bitrev7(k[6:0])})};
-            spi_byte(word[7:0], rx);
-            spi_byte(word[15:8], rx);
-        end
-        for (k = 0; k < 128; k = k + 1) begin
-            word = {4'd0, mod_pow17(({1'b0, bitrev7(k[6:0])} << 1) + 8'd1)};
             spi_byte(word[7:0], rx);
             spi_byte(word[15:8], rx);
         end

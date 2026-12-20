@@ -39,6 +39,7 @@ class HostOpcode(IntEnum):
     Q_RUN_CIRCUIT = 0x20
     Q_READ_RESULTS = 0x21
     Q_GET_METRICS = 0x22
+    Q_RUN_V2 = 0x23
     PQC_MLKEM_NTT = 0x30
     PQC_MLKEM_INTT = 0x31
     PQC_MLKEM_DEMO = 0x32
@@ -95,6 +96,10 @@ def cobs_decode(data: bytes) -> bytes:
 
 
 def pack_uop24(op: int, target_q: int, swap_q2: int = 0, ctrl_mask: int = 0, flags: int = 0) -> bytes:
+    if not 0 <= ctrl_mask <= 0x1FF:
+        raise ValueError("Legacy micro-ops only support controls on q0..q8")
+    if any(not 0 <= x <= 15 for x in (op, target_q, swap_q2)) or not 0 <= flags <= 7:
+        raise ValueError("Invalid micro-op field")
     word = (
         ((op & 0xF) << 20)
         | ((target_q & 0xF) << 16)
@@ -103,6 +108,31 @@ def pack_uop24(op: int, target_q: int, swap_q2: int = 0, ctrl_mask: int = 0, fla
         | (flags & 0x7)
     )
     return word.to_bytes(3, "little")
+
+
+def pack_uop32(op: int, target_q: int, swap_q2: int = 0, ctrl_mask: int = 0) -> bytes:
+    """Q_RUN_V2 appends control bits 9..14 to the legacy 24-bit word."""
+    if not 0 <= ctrl_mask < (1 << 15):
+        raise ValueError("Control mask exceeds 15 wires")
+    return pack_uop24(op, target_q, swap_q2, ctrl_mask & 511) + bytes([ctrl_mask >> 9])
+
+
+def validate_circuit(n, uops):
+    if type(n) is not int or not 1 <= n <= 15:
+        raise ValueError("Choose 1–15 qubits")
+    if not isinstance(uops, list) or len(uops) > 64:
+        raise ValueError("A circuit supports up to 64 operations")
+    for i, g in enumerate(uops):
+        if not isinstance(g, dict) or set(g) - {"op", "target", "swap", "ctrl"}:
+            raise ValueError(f"Invalid operation {i + 1}")
+        op, t, b, c = (g.get(k, 0) for k in ("op", "target", "swap", "ctrl"))
+        if ("op" not in g or any(type(v) is not int for v in (op, t, b, c))
+                or op not in range(11) or not 0 <= t < n or not 0 <= b < n
+                or not 0 <= c < (1 << n) or c & (1 << t)
+                or (op == QMicroOp.SWAP and (b == t or c & (1 << b)))
+                or (op != QMicroOp.SWAP and b != 0)
+                or (op in (QMicroOp.NOP, QMicroOp.INIT_ZERO) and c)):
+            raise ValueError(f"Invalid gate, control or wire at operation {i + 1}")
 
 
 def encode_packet(seq: int, op: int, payload: bytes = b"") -> bytes:

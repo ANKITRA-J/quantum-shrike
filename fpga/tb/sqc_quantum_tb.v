@@ -14,17 +14,17 @@ module sqc_quantum_tb;
         .led(led)
     );
 
-    // Bit-banged 2 MHz SPI transfer (Mode 0, matching ESP32-S3 run_spi_hz)
+    // Bit-banged 2.5 MHz SPI transfer (Mode 0, matching ESP32-S3 run_spi_hz)
     task spi_byte(input [7:0] tx, output [7:0] rx);
         integer i;
     begin
         rx = 8'd0;
         for (i = 7; i >= 0; i = i - 1) begin
             spi_mosi = tx[i];
-            #250;
+            #200;
             spi_sck = 1'b1;
             rx[i] = spi_miso;
-            #250;
+            #200;
             spi_sck = 1'b0;
         end
     end
@@ -36,7 +36,7 @@ module sqc_quantum_tb;
     integer k;
 
     initial begin
-        // Wait for simulated SLG_PLL reset release (~256 cycles @ 40 MHz = 6.4 us)
+        // Wait for simulated SLG_PLL reset release (~256 cycles @ 20 MHz = 12.8 us)
         #15000;
 
         // 1. SET_CONFIG(max_idx = 3 for 2 qubits)

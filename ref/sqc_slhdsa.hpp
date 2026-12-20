@@ -1,6 +1,6 @@
 #pragma once
 // Compact NIST FIPS 205 SLH-DSA-SHA2-128f implementation for SQC-1 PQC Contrast Lab.
-// Uses ESP32-S3 hardware SHA-256 (mbedtls_sha256) on target and portable SHA-256 on native host.
+// Uses ESP32-S3 hardware SHA-256 (esp_sha) on target and portable SHA-256 on native host.
 // Parameters: n=16, h=66, d=22, h'=3, a=6, k=33, w=16 -> pk=32B, sk=64B, sig=17088B.
 #include <array>
 #include <cstdint>
@@ -8,6 +8,8 @@
 
 #if defined(ESP_PLATFORM) || defined(ARDUINO)
 #include <sha/sha_core.h>
+#else
+#include <vector>
 #endif
 
 namespace sqc::slhdsa {
@@ -448,7 +450,47 @@ struct Workspace {
         hash_calls = 0;
     }
 
-    void sign(const uint8_t* msg, size_t msg_len, const uint8_t opt_rand[N]) {
+    // FIPS 205 algorithms 22 and 24, pure SLH-DSA. opt_rand = PK.seed
+    // is reserved for deterministic tests. Firmware supplies fresh randomness.
+    bool sign(const uint8_t* msg, size_t len, const uint8_t opt_rand[N],
+              const uint8_t* ctx = nullptr, size_t ctx_len = 0) {
+        const uint8_t* m = format_message(msg, len, ctx, ctx_len);
+        if (!m || !opt_rand) return false;
+        sign_internal(m, len + ctx_len + 2, opt_rand);
+        return true;
+    }
+
+    bool verify(const uint8_t* msg, size_t len, const uint8_t* signature,
+                const uint8_t* ctx = nullptr, size_t ctx_len = 0, size_t sig_len = SIG_BYTES) {
+        if (!signature || sig_len != SIG_BYTES) return false;
+        const uint8_t* m = format_message(msg, len, ctx, ctx_len);
+        return m && verify_internal(m, len + ctx_len + 2, signature);
+    }
+
+private:
+#if defined(ESP_PLATFORM) || defined(ARDUINO)
+    // Bound messages so the entire formatted input and HMAC header fit Sha256::buf.
+    std::array<uint8_t, 2 + 255 + 200> formatted{};
+#else
+    std::vector<uint8_t> formatted;
+#endif
+    const uint8_t* format_message(const uint8_t* msg, size_t len,
+                                  const uint8_t* ctx, size_t ctx_len) {
+        if (ctx_len > 255 || (!ctx && ctx_len) || (!msg && len) ||
+            len > SIZE_MAX - 2 - ctx_len) return nullptr;
+#if defined(ESP_PLATFORM) || defined(ARDUINO)
+        if (len > 200) return nullptr;
+#else
+        formatted.resize(2 + ctx_len + len);
+#endif
+        formatted[0] = 0;
+        formatted[1] = static_cast<uint8_t>(ctx_len);
+        if (ctx_len) std::memcpy(formatted.data() + 2, ctx, ctx_len);
+        if (len) std::memcpy(formatted.data() + 2 + ctx_len, msg, len);
+        return formatted.data();
+    }
+
+    void sign_internal(const uint8_t* msg, size_t msg_len, const uint8_t opt_rand[N]) {
         hash_calls = 0;
         const uint8_t* sk_seed = sk;
         const uint8_t* sk_prf  = sk + 16;
@@ -515,7 +557,7 @@ struct Workspace {
         }
     }
 
-    bool verify(const uint8_t* msg, size_t msg_len, const uint8_t* s_in) {
+    bool verify_internal(const uint8_t* msg, size_t msg_len, const uint8_t* s_in) {
         hash_calls = 0;
         const uint8_t* pk_seed = pk;
         const uint8_t* pk_root = pk + 16;

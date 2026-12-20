@@ -29,7 +29,7 @@ enum FpgaPersonality : uint8_t {
 // ---- Quantum Execution Backends ----
 enum QuantumBackend : uint8_t {
     BACKEND_FPGA_RESIDENT = 0, // 1..9 qubits completely in SLG47910 BRAM
-    BACKEND_FPGA_TILED    = 1, // 10..14 qubits streamed from ESP32-S3 SRAM
+    BACKEND_FPGA_TILED    = 1, // 10..12 qubits (optional build up to 15) streamed from ESP32-S3 SRAM
     BACKEND_ESP32_SW      = 2, // Reference C++ runtime on ESP32-S3
 };
 
@@ -48,15 +48,41 @@ enum QMicroOp : uint8_t {
     QOP_INIT_ZERO = 0xA, // Reset state vector to |0...0>
 };
 
-// Pack 24-bit FPGA micro-op:
+// Legacy host instruction. Invalid fields produce a reserved word rejected by the decoder.
 // [23:20] op | [19:16] target_q | [15:12] swap_q2 | [11:3] ctrl_mask (9b) | [2:0] flags
 static inline uint32_t pack_uop24(uint8_t op, uint8_t target_q, uint8_t swap_q2,
                                   uint16_t ctrl_mask, uint8_t flags = 0) {
+    if (ctrl_mask > 511 || op > 15 || target_q > 15 || swap_q2 > 15 || flags > 7) return UINT32_MAX;
     return ((uint32_t)(op & 0xF) << 20) |
            ((uint32_t)(target_q & 0xF) << 16) |
            ((uint32_t)(swap_q2 & 0xF) << 12) |
            ((uint32_t)(ctrl_mask & 0x1FF) << 3) |
            ((uint32_t)(flags & 0x7));
+}
+
+// Q_RUN_V2 uses four LE bytes. Bits 24..29 carry controls q9..14.
+static inline uint32_t pack_uop32(uint8_t op, uint8_t target, uint8_t swap, uint16_t ctrl) {
+    if (ctrl > 0x7fff) return UINT32_MAX;
+    return pack_uop24(op, target, swap, ctrl & 511) | (uint32_t(ctrl >> 9) << 24);
+}
+
+struct Gate {
+    uint8_t op, target, swap;
+    uint16_t ctrl;
+};
+
+static inline Gate decode_gate(uint32_t w) {
+    return {uint8_t((w >> 20) & 15), uint8_t((w >> 16) & 15), uint8_t((w >> 12) & 15),
+            uint16_t(((w >> 3) & 511) | ((w >> 24) << 9))};
+}
+
+static inline bool valid_gate(uint32_t w, uint8_t n) {
+    Gate g = decode_gate(w);
+    if (n < 1 || n > 15 || (w & 0xc0000007u) || g.op > QOP_INIT_ZERO ||
+        g.target >= n || g.swap >= n || (g.ctrl >> n) || (g.ctrl & (1u << g.target))) return false;
+    if ((g.op == QOP_INIT_ZERO || g.op == QOP_NOP) && g.ctrl) return false;
+    if (g.op == QOP_SWAP) return g.swap != g.target && !(g.ctrl & (1u << g.swap));
+    return g.swap == 0;
 }
 
 // ---- ESP32 <-> FPGA SPI Commands ----
@@ -97,6 +123,7 @@ enum HostOpcode : uint8_t {
     HOST_Q_RUN_CIRCUIT    = 0x20,
     HOST_Q_READ_RESULTS   = 0x21,
     HOST_Q_GET_METRICS    = 0x22,
+    HOST_Q_RUN_V2         = 0x23,
     HOST_PQC_MLKEM_NTT    = 0x30,
     HOST_PQC_MLKEM_INTT   = 0x31,
     HOST_PQC_MLKEM_DEMO   = 0x32,
