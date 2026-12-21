@@ -5,6 +5,7 @@ const {Link, packet, encode, decode, hex} = require('../studio/serial.js');
 function fakePort(handle) {
   let stream;
   const port = {
+    getInfo:()=>({usbVendorId:0x1a86, usbProductId:0x55d4}),
     async open({baudRate}) { assert.equal(baudRate, 115200); },
     readable:new ReadableStream({start(c){ stream=c; }}),
     writable:new WritableStream({write(frame){ handle(decode(frame.slice(1,-1)),stream); }}),

@@ -4,22 +4,30 @@ nav,nav div,.links,footer,.cap,.filters{display:flex;align-items:center;justify-
 header{border-bottom:1px solid var(--line)}nav{height:78px}nav div{gap:32px;font-size:14px}
 a{color:inherit;text-decoration:none;font-weight:550}a:hover{color:var(--green)}
 .brand{display:flex;align-items:center;gap:12px;letter-spacing:-.7px;font-size:21px;font-weight:700}
-.brand span{width:28px;height:27px;display:block;background:var(--green);clip-path:polygon(0 0,100% 0,49% 47%,91% 47%,13% 100%,37% 57%,0 57%,54% 16%,0 16%)}
-#board,#results{display:grid;grid-template-columns:1fr 1.08fr;gap:5%;align-items:center;padding:78px 0}
+#board,#results{display:grid;grid-template-columns:1fr 1.08fr;gap:5%;align-items:center;padding:48px 0}
 small,.cap,aside{font:12px/1.55 ui-monospace,monospace;letter-spacing:.07em;color:var(--green)}
-small i{display:inline-block;height:7px;width:7px;background:var(--green);margin:0 10px 1px 0;border-radius:50%}
-h1{font-size:clamp(42px,5.2vw,74px);line-height:1.025;letter-spacing:-.048em;margin:25px 0}
-em{font:italic 1.09em/.92 Georgia,serif;color:var(--green)}
+h1{font-size:clamp(42px,4.7vw,66px);line-height:1.025;letter-spacing:-.048em;margin:25px 0}
 p{font-size:18px;line-height:1.6;color:#425c58;max-width:500px}
 .links{justify-content:flex-start;flex-wrap:wrap;gap:26px;margin:30px 0 14px;font-size:15px}
 .cta{display:inline-flex;align-items:center;gap:32px;background:#006f59;color:white;padding:13px 21px;border-radius:6px}.cta:hover{background:#0b463b;color:white}.cta b{font-size:20px}
 aside{color:#667872;font-size:12px;letter-spacing:0}
-figure{margin:0;background:#102e2c;color:#e6fff0;border-radius:15px;padding:22px;box-shadow:0 20px 45px -32px #002d26}
-.cap{color:#a3c9ba;letter-spacing:.05em;font-size:11px}#pcb{position:relative;margin:14px -10px}svg{width:100%;display:block}
-#pcb button{position:absolute;transform:translate(-50%,-50%);background:#132324;color:#fff;border:1px solid #57716b;font:600 clamp(10px,1vw,15px) monospace;border-radius:4px;cursor:pointer;padding:1.4% 1.1%}
-#pcb button:hover,#pcb button[aria-pressed=true]{background:#9df3ce;color:#0d3c33;border-color:#aef2d7;box-shadow:0 0 25px #88ffbd30}
-[data-chip=cpu]{left:31.4%;top:47.5%}[data-chip=fpga]{left:74.1%;top:47.5%}#pcb [data-chip=flash]{left:53.4%;top:72.3%;font-size:clamp(8px,.8vw,12px);padding:.5% 1%}
-figcaption{border-top:1px solid #365653;padding-top:15px;min-height:93px;display:grid;gap:4px;align-content:start}figcaption span{color:#b6d4c9;font-size:14px}
+article ol{padding:0 0 0 22px;max-width:480px;color:#304e49}
+article li{padding:4px 0 4px 6px}article li::marker{color:var(--green);font-weight:bold}
+figure{margin:0;background:#edf2ec;border:1px solid var(--line);border-radius:8px;padding:20px}
+.cap{letter-spacing:0;color:#536b63}.cap strong{font:600 16px system-ui;color:var(--ink)}
+#pcb{position:relative;width:min(100%,495px);aspect-ratio:1.17;margin:16px auto 22px}
+.front{position:absolute;top:0;bottom:0;left:33.35%;width:33.3%;overflow:hidden}
+.front img{position:absolute;width:432%;height:auto;left:-111%;top:-67.8%}
+#pcb button{position:absolute;left:0;top:var(--y);width:27%;transform:translateY(-50%);background:#fafcf9;color:var(--ink);border:1px solid #a6bdb1;font:550 clamp(11px,1.1vw,14px) system-ui;border-radius:4px;cursor:pointer;padding:8px 2px}
+#pcb .right{right:0;left:auto}
+#pcb button::before,#pcb button::after{content:"";position:absolute;top:50%;background:#538d7c;pointer-events:none}
+#pcb button::before{left:100%;width:calc((var(--end) - 27%)*3.78);height:2px;transform:translateY(-50%)}
+#pcb button::after{left:calc(100% + (var(--end) - 27%)*3.78);width:7px;height:7px;border:1px solid white;border-radius:50%;transform:translate(-50%,-50%)}
+#pcb .right::before{left:auto;right:100%}
+#pcb .right::after{left:auto;right:calc(100% + (var(--end) - 27%)*3.78);transform:translate(50%,-50%)}
+#pcb button:hover,#pcb button[aria-pressed=true],#pcb button[aria-pressed=true]::before,#pcb button[aria-pressed=true]::after{background:#006f59;color:white}
+figcaption{border-top:1px solid var(--line);padding-top:12px;min-height:92px;display:grid;gap:4px;align-content:start}
+figcaption span{color:#304e49;font-size:14px}.credit{display:inline-block;font-size:12px;color:#4d615d;margin-top:5px}
 .facts,#labs div{display:grid;grid-template-columns:repeat(4,1fr);gap:24px;border-block:1px solid var(--line);padding:30px 0}
 .facts div,#labs span{display:grid;gap:3px;color:#526c64;font-size:14px}
 .facts b{font-size:36px;letter-spacing:-1.5px;color:var(--ink)}

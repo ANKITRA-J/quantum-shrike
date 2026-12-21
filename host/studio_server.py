@@ -7,7 +7,6 @@ Design invariant:
 from __future__ import annotations
 
 import argparse
-import contextlib
 import bisect
 import cmath
 import hashlib
@@ -23,6 +22,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from shrike_port import choose_port
 import sqc_cli as cli
 import sqc_proto as p
 
@@ -289,6 +289,7 @@ class ShrikeSession:
         self._port_arg = port
         self._lock = threading.RLock()
         self._ser = None
+        self._verified = False
         self._seq = 1
         self._trace: deque[dict] = deque(maxlen=60)
         self._tx_count = 0
@@ -296,15 +297,51 @@ class ShrikeSession:
     def _ensure_open(self):
         if self._ser is not None and self._ser.is_open:
             return self._ser
-        ports = cli.find_ports()
-        if not self._port_arg and len(ports) > 1:
-            raise RuntimeError("Multiple serial devices found. Choose one with --port.")
-        port = self._port_arg or (ports[0] if ports else None)
-        if not port:
-            raise RuntimeError("No Shrike-Fi USB serial device detected on /dev/cu.*")
-        self._ser = cli._open_port(port, 115200)
-        self._ser.timeout = 4.0
+        port = choose_port(self._port_arg)
+        try:
+            self._ser = cli._open_port(port, 115200, exclusive=True)
+        except OSError as exc:
+            raise RuntimeError("Cannot open UART. Close other Studio tabs and serial monitors, then retry.") from exc
+        self._verified = False
         return self._ser
+
+    def _disconnect(self):
+        self._verified = False
+        device, self._ser = self._ser, None
+        if device is not None:
+            device.close()
+            self._trace.clear()
+
+    def identify(self):
+        """Check each open port once with a known two-wire FPGA circuit."""
+        with self._lock:
+            try:
+                op, rsp, trace = self.xfer(p.HostOpcode.DEV_HELLO)
+                if op != p.HostOpcode.DEV_HELLO or len(rsp) != 7:
+                    raise RuntimeError("Did not receive an SQC-1 firmware response.")
+                ver, pers, status, free = struct.unpack("<BBBI", rsp)
+                if ver != p.HOST_PROTO_VERSION or status or not 0 < free <= 512 * 1024:
+                    raise RuntimeError("Unexpected firmware. Install SQC-1 for Shrike-Fi.")
+                if pers not in (0x51, 0x50):
+                    raise RuntimeError("No supported FPGA image. Install the complete firmware kit.")
+                if not self._verified:
+                    if pers != 0x51:
+                        self.ensure_personality(0x51)
+                        pers = 0x51
+                    bell = bytes([0, 2, 2]) + p.pack_uop32(4, 0, 0, 0) + p.pack_uop32(1, 1, 0, 1)
+                    op, state, _ = self.xfer(p.HostOpcode.Q_RUN_V2, bell)
+                    expected = struct.pack("<BB8h", 0, 0, 0, 11585, 0, 0, 0, 0, 0, 11585)
+                    if op != p.HostOpcode.Q_RUN_V2 or state != expected:
+                        raise RuntimeError("Shrike-Fi FPGA self-test failed. Check the SQC-1 firmware and images.")
+                    op, metrics, _ = self.xfer(p.HostOpcode.Q_GET_METRICS)
+                    if (op != p.HostOpcode.Q_GET_METRICS or len(metrics) != 24 or
+                            metrics[:4] != bytes([0, 0, 2, 0]) or not any(metrics[4:8])):
+                        raise RuntimeError("Missing Shrike-Fi FPGA timing data. Check the firmware kit.")
+                    self._verified = True
+                return ver, pers, status, free, trace
+            except Exception:
+                self._disconnect()
+                raise
 
     def _raw_xfer(self, ser, seq: int, op: int, payload: bytes) -> tuple[int, int, bytes, bytes, bytes]:
         frame = p.encode_packet(seq, op, payload)
@@ -339,48 +376,42 @@ class ShrikeSession:
             if attempt + 1 < attempts:
                 time.sleep(1.2)
                 ser.reset_input_buffer()
-        raise TimeoutError(f"No valid COBS reply from {ser.port}")
+        raise TimeoutError("No SQC-1 reply. Check the UART cable and firmware, then press RESET once.")
 
     def xfer(self, op: int, payload: bytes = b"") -> tuple[int, bytes, dict]:
         with self._lock:
             self._seq = (self._seq % 250) + 1
-            for retry in range(2):
-                try:
-                    ser = self._ensure_open()
-                    ser.timeout = 12.0 if op == p.HostOpcode.PQC_SLHDSA_DEMO else 4.0
-                    if op in (p.HostOpcode.Q_RUN_CIRCUIT, p.HostOpcode.Q_RUN_V2) and len(payload) >= 3:
-                        ser.timeout += 0.03 * payload[2] * (1 << max(0, payload[1] - 9))
-                    t0 = time.perf_counter()
-                    rseq, rx_op, rsp, raw_tx, raw_rx = self._raw_xfer(ser, self._seq, op, payload)
-                    rtt_ms = (time.perf_counter() - t0) * 1000.0
-                    self._tx_count += 1
-                    entry = {
-                        "id": self._tx_count,
-                        "ts": time.strftime("%H:%M:%S"),
-                        "port": ser.port,
-                        "seq": rseq,
-                        "op": OP_NAMES.get(int(op), f"0x{int(op):02X}"),
-                        "rsp_op": OP_NAMES.get(int(rx_op), f"0x{int(rx_op):02X}"),
-                        "tx_len": len(raw_tx),
-                        "rx_len": len(raw_rx),
-                        "tx_hex": _hex_head(raw_tx, 20),
-                        "rx_hex": _hex_head(raw_rx, 20),
-                        "crc_tx": f"0x{raw_tx[-2:].hex().upper()}",
-                        "crc_rx": f"0x{raw_rx[-2:].hex().upper()}",
-                        "rtt_ms": round(rtt_ms, 2),
-                    }
-                    self._trace.appendleft(entry)
-                    return rx_op, rsp, entry
-                except Exception:
-                    if self._ser is not None:
-                        try:
-                            self._ser.close()
-                        except Exception:
-                            pass
-                        self._ser = None
-                    if retry == 1 or op != p.HostOpcode.DEV_HELLO:
-                        raise
-            raise RuntimeError("Unreachable")
+            try:
+                ser = self._ensure_open()
+                ser.timeout = 12.0 if op == p.HostOpcode.PQC_SLHDSA_DEMO else 4.0
+                if op == p.HostOpcode.DEV_HELLO:
+                    ser.timeout = 1.5
+                if op in (p.HostOpcode.Q_RUN_CIRCUIT, p.HostOpcode.Q_RUN_V2) and len(payload) >= 3:
+                    ser.timeout += 0.03 * payload[2] * (1 << max(0, payload[1] - 9))
+                t0 = time.perf_counter()
+                rseq, rx_op, rsp, raw_tx, raw_rx = self._raw_xfer(ser, self._seq, op, payload)
+                rtt_ms = (time.perf_counter() - t0) * 1000.0
+                self._tx_count += 1
+                entry = {
+                    "id": self._tx_count,
+                    "ts": time.strftime("%H:%M:%S"),
+                    "port": ser.port,
+                    "seq": rseq,
+                    "op": OP_NAMES.get(int(op), f"0x{int(op):02X}"),
+                    "rsp_op": OP_NAMES.get(int(rx_op), f"0x{int(rx_op):02X}"),
+                    "tx_len": len(raw_tx),
+                    "rx_len": len(raw_rx),
+                    "tx_hex": _hex_head(raw_tx, 20),
+                    "rx_hex": _hex_head(raw_rx, 20),
+                    "crc_tx": f"0x{raw_tx[-2:].hex().upper()}",
+                    "crc_rx": f"0x{raw_rx[-2:].hex().upper()}",
+                    "rtt_ms": round(rtt_ms, 2),
+                }
+                self._trace.appendleft(entry)
+                return rx_op, rsp, entry
+            except Exception:
+                self._disconnect()
+                raise
 
     def recent_trace(self, limit: int = 20) -> list[dict]:
         with self._lock:
@@ -421,8 +452,7 @@ class ShrikeSession:
     def port_name(self) -> str | None:
         if self._ser is not None:
             return self._ser.port
-        ports = cli.find_ports()
-        return self._port_arg or (ports[0] if len(ports) == 1 else None)
+        return self._port_arg
 
 
 SESSION: ShrikeSession
@@ -731,6 +761,15 @@ class StudioHandler(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
 
+        if self.path in ("/shrike-back.png", "/vicharak.png"):
+            data = (HTML_PATH.parent / self.path[1:]).read_bytes()
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+
         if self.path in ("/engine.js", "/workbench.js", "/workbench.css", "/serial.js", "/board.js", "/vendor/sha3.min.js"):
             data = (HTML_PATH.parent / self.path[1:]).read_bytes()
             self.send_response(HTTPStatus.OK)
@@ -742,10 +781,7 @@ class StudioHandler(BaseHTTPRequestHandler):
 
         if self.path == "/api/hello":
             try:
-                op, rsp, tr = SESSION.xfer(p.HostOpcode.DEV_HELLO)
-                ver, pers, status, free_sram = struct.unpack("<BBBI", rsp)
-                if op != p.HostOpcode.DEV_HELLO or status or ver != p.HOST_PROTO_VERSION:
-                    raise RuntimeError("Unexpected HELLO response")
+                ver, pers, status, free_sram, tr = SESSION.identify()
                 self._send_json(HTTPStatus.OK, {
                     "connected": True,
                     "board": "Vicharak Shrike-Fi",
@@ -788,11 +824,17 @@ class StudioHandler(BaseHTTPRequestHandler):
             req = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(req, dict):
                 raise ValueError("Expected a JSON object")
-            host_only = (self.path in ("/api/protocols/run", "/api/quantum/qiskit") or
-                         (self.path == "/api/quantum/run" and req.get("backend") == "host"))
-            # The board has one state and one metrics register. Reserve both until
-            # the entire request (including any personality swap) has completed.
-            with (contextlib.nullcontext() if host_only else SESSION._lock):
+            if self.path.startswith("/api/quantum/") and req.get("backend", "fpga") not in ("fpga", "esp32", "tiled"):
+                raise ValueError("Choose an FPGA or ESP32 engine.")
+            if self.path.startswith("/api/quantum/") and req.get("n_qubits", 2) > 12:
+                raise ValueError("Studio supports up to 12 qubits.")
+            # Hold the board for the entire job, including the connection check.
+            with SESSION._lock:
+                try:
+                    SESSION.identify()
+                except Exception as exc:
+                    self._send_json(HTTPStatus.SERVICE_UNAVAILABLE, {"error": str(exc), "connected": False})
+                    return
                 self._dispatch(req)
         except (ValueError, TypeError, KeyError, OverflowError) as exc:
             self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
@@ -1107,6 +1149,7 @@ def main() -> int:
         pass
     finally:
         server.server_close()
+        SESSION._disconnect()
     return 0
 
 

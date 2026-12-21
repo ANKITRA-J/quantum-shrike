@@ -1,192 +1,133 @@
 #!/usr/bin/env bash
+# Works from a source checkout and from an extracted release kit.
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-FW_DIR="$REPO_ROOT/firmware"
-QUANTUM_BIN="$FW_DIR/data/fpga/sqc_quantum.bin"
-MLKEM_BIN="$FW_DIR/data/fpga/sqc_mlkem.bin"
-
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+FW="$HERE/../firmware"
 PORT="${PORT:-}"
-SKIP_FS=0
-FS_ONLY=0
-DRY_RUN=0
+MODE=full
+DRY=0
 MONITOR=0
+YES=0
 
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+run() {
+  printf '+'
+  printf ' %q' "$@"
+  printf '\n'
+  if [[ "$DRY" == 0 ]]; then "$@"; fi
+}
 usage() {
   cat <<'EOF'
-Flash SQC-1 firmware and FPGA bitstreams (LittleFS) to a Vicharak Shrike-Fi.
-
-Usage:
-  ./scripts/flash.sh [options]
-
-Options:
-  -p, --port <dev>   Serial port (overrides auto-detection; or set PORT=...)
-      --skip-fs      PlatformIO upload without LittleFS (may include boot and partition data)
-      --fs-only      Upload LittleFS FPGA bitstreams only (skip firmware)
-      --monitor      Open serial monitor (115200 baud) after flashing
-      --dry-run      Validate files/port and print commands without flashing
-  -h, --help         Show this help message
-
-Examples:
-  ./scripts/flash.sh
-  ./scripts/flash.sh --port /dev/cu.usbserial-XXXXX
-  ./scripts/flash.sh --skip-fs
-  ./scripts/flash.sh --dry-run
+Flash SQC-1 on a Vicharak Shrike-Fi (ESP32-S3FN8, 8 MB) via its UART socket.
+Usage: bash flash.sh [options]
+  -p, --port DEVICE   Choose a detected CH9102 port (or set PORT)
+      --dry-run       Check files and USB port, print commands without writing
+      --skip-fs       Upload boot, partition and app data, preserve LittleFS
+      --fs-only       Replace only LittleFS on the standard SQC-1 layout
+      --app-only      Release kit only, replace app0 at 0x10000
+      --monitor       Open a 115200 baud serial monitor after programming
+      --yes           Confirm that the selected device is your Shrike-Fi
+  -h, --help          Show this help
+Default full install replaces the boot data, partition table, app and LittleFS.
+Back up your board first. Close Studio and serial monitors.
 EOF
 }
-
 while [[ $# -gt 0 ]]; do
   case "$1" in
     -p|--port)
-      [[ $# -ge 2 ]] || { echo "Error: $1 requires a device path." >&2; exit 1; }
-      PORT="$2"
-      shift 2
-      ;;
-    --skip-fs)
-      SKIP_FS=1
-      shift
-      ;;
-    --fs-only)
-      FS_ONLY=1
-      shift
-      ;;
-    --dry-run)
-      DRY_RUN=1
-      shift
-      ;;
-    --monitor)
-      MONITOR=1
-      shift
-      ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    *)
-      echo "Error: Unknown option '$1'. Run with --help for usage." >&2
-      exit 1
-      ;;
+      [[ $# -gt 1 && -n "$2" && "$2" != -* ]] || fail "Provide a port after $1."
+      PORT="$2"; shift ;;
+    --skip-fs|--fs-only|--app-only)
+      [[ "$MODE" == full ]] || fail "Choose only one flash mode."
+      MODE="${1#--}" ;;
+    --dry-run) DRY=1 ;;
+    --monitor) MONITOR=1 ;;
+    --yes) YES=1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) fail "Unknown option $1. See --help." ;;
   esac
+  shift
 done
 
-if [[ "$SKIP_FS" -eq 1 && "$FS_ONLY" -eq 1 ]]; then
-  echo "Error: --skip-fs and --fs-only cannot be used together." >&2
-  exit 1
-fi
-
-if ! command -v pio >/dev/null 2>&1; then
-  cat >&2 <<'EOF'
-Error: PlatformIO CLI ('pio') was not found on PATH.
-Install it with one of:
-  pip3 install -U platformio
-  brew install platformio
-EOF
-  exit 1
-fi
-
-if [[ "$SKIP_FS" -eq 0 ]]; then
-  for bin in "$QUANTUM_BIN" "$MLKEM_BIN"; do
-    if [[ ! -f "$bin" ]]; then
-      cat >&2 <<EOF
-Error: Missing FPGA bitstream: $bin
-Either restore the prebuilt files from git or run 'make bitstreams' first.
-EOF
-      exit 1
-    fi
+command -v python3 >/dev/null || fail "Install Python 3 and pyserial first."
+python3 -c 'import serial.tools.list_ports' 2>/dev/null || fail "Install pyserial with python3 -m pip install pyserial."
+if [[ -f "$HERE/shrike_port.py" ]]; then
+  KIT=1
+  SELECT="$HERE/shrike_port.py"
+  cd "$HERE"
+  [[ -s SHA256SUMS ]] || fail "Missing checksums. Extract the full release ZIP."
+  if command -v sha256sum >/dev/null; then
+    sha256sum -c SHA256SUMS
+  else
+    shasum -a 256 -c SHA256SUMS
+  fi
+  for name in bootloader partitions boot_app0 firmware littlefs; do
+    [[ -s "$name.bin" ]] || fail "Missing $name.bin. Extract the full release ZIP."
   done
-fi
-
-detect_port() {
-  local matches=()
-  local pattern path
-  shopt -s nullglob
-  for pattern in \
-    /dev/cu.usbserial-* \
-    /dev/cu.usbmodem* \
-    /dev/cu.SLAB_USBtoUART* \
-    /dev/cu.wchusbserial* \
-    /dev/ttyACM* \
-    /dev/ttyUSB*; do
-    for path in $pattern; do
-      matches+=("$path")
-    done
-  done
-  shopt -u nullglob
-
-  if [[ ${#matches[@]} -eq 0 ]]; then
-    echo "Error: No Shrike-Fi USB serial port detected." >&2
-    echo "Plug in the board via USB and pass --port <device> if it uses a custom name." >&2
-    exit 1
-  elif [[ ${#matches[@]} -gt 1 ]]; then
-    echo "Error: Multiple USB serial ports detected. Pass one explicitly with --port:" >&2
-    for path in "${matches[@]}"; do
-      echo "  $path" >&2
-    done
-    exit 1
+  if python3 -c 'import esptool; assert esptool.__version__.startswith("5.")' 2>/dev/null; then
+    TOOL=(python3 -m esptool)
+  elif command -v esptool >/dev/null && esptool version | grep -q '^5\.'; then
+    TOOL=(esptool)
+  else
+    fail "Install esptool with python3 -m pip install 'esptool>=5,<6'."
   fi
-
-  PORT="${matches[0]}"
-}
-
-if [[ -z "$PORT" ]]; then
-  detect_port
-elif [[ ! -e "$PORT" && "$DRY_RUN" -eq 1 ]]; then
-  echo "Warning: unverified port '$PORT' does not exist. No hardware was detected at that path." >&2
-elif [[ ! -e "$PORT" ]]; then
-  echo "Error: Serial port '$PORT' does not exist." >&2
-  exit 1
-fi
-
-if command -v lsof >/dev/null 2>&1 && [[ -e "$PORT" ]]; then
-  if holders="$(lsof -t "$PORT" 2>/dev/null)" && [[ -n "$holders" ]]; then
-    if [[ "$DRY_RUN" -eq 1 ]]; then
-      echo "Warning: '$PORT' is currently in use by PID(s): $(echo "$holders" | tr '\n' ' ')"
-      echo "         Stop studio_server.py or any serial monitor before flashing."
-    else
-      echo "Error: Serial port '$PORT' is busy (PID(s): $(echo "$holders" | tr '\n' ' '))." >&2
-      echo "Stop SQC Studio (studio_server.py) or any open serial monitor and retry." >&2
-      exit 1
-    fi
-  fi
-fi
-
-run_cmd() {
-  echo "+ $*"
-  if [[ "$DRY_RUN" -eq 0 ]]; then
-    "$@"
-  fi
-}
-
-echo "SQC-1 Flash Tool — Vicharak Shrike-Fi"
-echo "  Repo : $REPO_ROOT"
-echo "  Port : $PORT"
-if [[ "$DRY_RUN" -eq 1 ]]; then
-  echo "  Mode : DRY RUN (no changes will be written)"
-fi
-
-if [[ "$SKIP_FS" -eq 0 ]]; then
-  echo ""
-  echo "[1/2] Uploading LittleFS FPGA bitstreams (sqc_quantum.bin, sqc_mlkem.bin)..."
-  run_cmd pio run -d "$FW_DIR" -t uploadfs --upload-port "$PORT"
-fi
-
-if [[ "$FS_ONLY" -eq 0 ]]; then
-  echo ""
-  echo "[2/2] Building and flashing ESP32-S3 firmware..."
-  run_cmd pio run -d "$FW_DIR" -t upload --upload-port "$PORT"
-fi
-
-if [[ "$MONITOR" -eq 1 ]]; then
-  echo ""
-  echo "Opening serial monitor at 115200 baud (Ctrl+C to exit)..."
-  run_cmd pio device monitor -p "$PORT" -b 115200
-fi
-
-echo ""
-if [[ "$DRY_RUN" -eq 1 ]]; then
-  echo "Dry run complete. Re-run without --dry-run to flash the board."
 else
-  echo "Done! Launch SQC-1 Studio with:"
-  echo "  python3 host/studio_server.py"
-  echo "Then open http://127.0.0.1:8765"
+  KIT=0
+  SELECT="$HERE/../host/shrike_port.py"
+  [[ -f "$FW/platformio.ini" && -f "$SELECT" ]] || fail "Use a complete checkout or the full release ZIP."
+  [[ "$MODE" != app-only ]] || fail "Use --app-only from the downloaded firmware kit."
+  command -v pio >/dev/null || fail "Install PlatformIO or download the prebuilt release kit."
+  if [[ "$MODE" != skip-fs ]]; then
+    for name in sqc_quantum sqc_mlkem; do
+      [[ -s "$FW/data/fpga/$name.bin" ]] || fail "Missing $name.bin in firmware/data/fpga."
+    done
+  fi
+fi
+
+PORT="$(python3 "$SELECT" "$PORT")"
+check_port() {
+  python3 "$SELECT" "$PORT" >/dev/null
+  if command -v lsof >/dev/null && lsof -t "$PORT" >/dev/null 2>&1; then
+    fail "Port $PORT is busy. Close Studio and any serial monitors."
+  fi
+}
+check_port
+printf 'Shrike-Fi UART candidate %s · mode %s\n' "$PORT" "$MODE"
+if [[ "$DRY" == 0 && "$YES" == 0 ]]; then
+  echo "Other boards also use CH9102. Confirm this is the 8 MB Shrike-Fi you intend to overwrite."
+  echo "A full install replaces boot data, the app and LittleFS. Back up any files first."
+  read -r -p 'Continue [y/N]? ' reply || exit 1
+  [[ "$reply" == y || "$reply" == Y ]] || fail "Cancelled before writing."
+fi
+
+if [[ "$KIT" == 1 ]]; then
+  case "$MODE" in
+    app-only) images=(0x10000 firmware.bin) ;;
+    fs-only) images=(0x670000 littlefs.bin) ;;
+    *)
+      images=(0x0 bootloader.bin 0x8000 partitions.bin 0xe000 boot_app0.bin 0x10000 firmware.bin)
+      if [[ "$MODE" == full ]]; then images+=(0x670000 littlefs.bin); fi ;;
+  esac
+  check_port
+  run "${TOOL[@]}" --chip esp32s3 --port "$PORT" --baud 460800 write-flash "${images[@]}"
+else
+  # Finish both builds before performing the first write.
+  build=(pio run -d "$FW" -e shrike_fi)
+  if [[ "$MODE" != fs-only ]]; then run "${build[@]}"; fi
+  if [[ "$MODE" != skip-fs ]]; then run "${build[@]}" -t buildfs; fi
+  if [[ "$MODE" != skip-fs ]]; then
+    check_port
+    run "${build[@]}" -t uploadfs --upload-port "$PORT"
+  fi
+  if [[ "$MODE" != fs-only ]]; then
+    check_port
+    run "${build[@]}" -t upload --upload-port "$PORT"
+  fi
+fi
+if [[ "$MONITOR" == 1 ]]; then run python3 -m serial.tools.miniterm "$PORT" 115200; fi
+if [[ "$DRY" == 1 ]]; then
+  echo "Dry run complete. No writes made."
+else
+  echo "Open https://quantum-shrike.vercel.app/studio/ and select Connect USB."
 fi

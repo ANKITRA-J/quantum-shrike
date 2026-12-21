@@ -28,7 +28,7 @@ The [CI workflow](../.github/workflows/test.yml) runs the software checks, build
 
 ## Hosted USB client
 
-The browser checks cover cancelled selection, a busy port, the debug connector and unavailable Web Serial. Node tests cover split frames, stale replies, bad checksums, unplugging, timeouts and unsupported commands.
+The browser checks cover the locked editor, legacy offline URLs, cancelled selection, denied access, a busy port, unsupported USB devices, incorrect FPGA results and unavailable Web Serial. Node tests cover split frames, stale replies, bad checksums, unplugging, timeouts and unsupported commands.
 
 For a hardware test of the static build, first close all other USB clients. Install pyserial and Playwright using the steps above and in the README, then run
 
@@ -83,3 +83,15 @@ Each series uses one software reference and checks all 1,024 amplitudes after ea
 | `SLH-DSA-sigGen-FIPS205` | SHA2-128f, group 1, cases 1–7, deterministic pure external interface | sk, pk, message, context, signature |
 
 [The C++ runner](../ref/test_acvp.cpp) checks 180 ML-KEM cases, 10 SLH key generations and seven complete signatures including verification. These tests cover selected [FIPS 203](https://doi.org/10.6028/NIST.FIPS.203) and [FIPS 205](https://doi.org/10.6028/NIST.FIPS.205) outputs on the host. They confer no certification or production assurance.
+
+## Firmware release checks
+
+Build in the default PlatformIO environment and assemble the release files.
+
+```bash
+pio run -d firmware -e shrike_fi
+pio run -d firmware -e shrike_fi -t buildfs
+python3 scripts/package_firmware.py
+```
+
+The packager checks image headers, sizes and the standard partition map. See `build/release/` for the ZIP, standalone application and checksums. Extract the ZIP and follow the [dry-run instructions](FIRMWARE.md) before publishing. The dry run performs no flash writes.

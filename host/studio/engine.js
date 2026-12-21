@@ -1,11 +1,11 @@
-/* Standalone statevector engine. q0 is the least-significant bit. */
+/* Reference calculations and readout for board results. q0 is the least-significant bit. */
 const Shrike = (() => {
   const names = ['', 'x', 'y', 'z', 'h', 's', 'sdg', 't', 'tdg', 'swap'];
   const wires = (mask, n) => Array.from({length:n}, (_,i)=>i).filter(q => mask & 1<<q);
   const hex = x => '0x'+(x&65535).toString(16).padStart(4,'0').toUpperCase();
   function validate(n, ops) {
-    if (!Number.isInteger(n) || n < 1 || n > 15 || !Array.isArray(ops) || ops.length > 64)
-      throw Error('Choose 1–15 wires and at most 64 gates.');
+    if (!Number.isInteger(n) || n < 1 || n > 12 || !Array.isArray(ops) || ops.length > 64)
+      throw Error('Choose 1–12 wires and at most 64 gates.');
     for (const {op, target:t, ctrl:c=0, swap:b=0} of ops) {
       if (![op,t,c,b].every(Number.isInteger) || !names[op] || t < 0 || t >= n ||
           b < 0 || b >= n || c < 0 || c >= 1<<n || c & (1<<t) ||
@@ -108,10 +108,6 @@ const Shrike = (() => {
     }
     return last;
   }
-  function simulate(body) {
-    const start=performance.now();
-    return readout(body,amplitudes(body.n_qubits,body.uops),start);
-  }
   function readout({n_qubits:n,uops,shots,seed,noise=0},amp,start) {
     const {r,i}=amp;
     const probs=Array.from(r,(v,j)=>v*v+i[j]*i[j]), norm=probs.reduce((a,b)=>a+b,0);
@@ -142,14 +138,12 @@ const Shrike = (() => {
     });
     const active=probs.filter(p=>p>1e-15).length;
     const bloch_all=Array.from({length:n},(_,q)=>bloch(amp,q));
-    return {origin:'BROWSER_SIM',backend:'BROWSER_F64',metrics:{},personality:null,
+    return {
       n_qubits:n,n_gates:uops.length,seed,noise,states,total_states:d.length,total_shots:shots,
       other_shots:shots-ids.reduce((a,j)=>a+counts[j],0),
       other_prob:Math.max(0,1-ids.reduce((a,j)=>a+d[j],0)),distribution:d,
       truncated:d.length>64,bloch_all,norm:+norm.toFixed(8),max_err:null,active_states:active,
-      elapsed_ms:+(performance.now()-start).toFixed(3),
-      analysis:'Browser simulation · '+active+' populated basis states. '+bloch_all.filter(b=>b.entangled).length+
-        ' wires show entanglement with the remaining system. Inspect their purity below.'};
+      elapsed_ms:+(performance.now()-start).toFixed(3)};
   }
   function optical(kind,body) {
     if(kind==='chsh'){
@@ -183,6 +177,6 @@ const Shrike = (() => {
     return {alice_m0:z,alice_m1:x,bob_applied:(x?'X ':'')+(z?'Z':'')||'I',
       orig_bloch:bloch(orig,0),bob_bloch:bloch(bob,0),fidelity:+(re*re+im*im).toFixed(6)};
   }
-  return {simulate,readout,pick,validate,amplitudes,wires,names,parse,qasm,optical};
+  return {readout,pick,validate,amplitudes,wires,names,parse,qasm,optical};
 })();
 if(typeof module!=='undefined') module.exports=Shrike;

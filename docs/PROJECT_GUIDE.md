@@ -210,14 +210,14 @@ sequenceDiagram
 
 ## 7. Real Silicon vs Host Simulation Matrix
 
-Every panel in SQC-1 Studio clearly distinguishes **hardware execution** from **host simulation**:
+Studio unlocks after the USB and FPGA checks. This table shows which operations run on the board and which calculations the browser or local server performs during a connected session.
 
 | Studio Mode / Feature | Where It Runs | Real Chip Used |
 | :--- | :--- | :--- |
 | **Quantum Computer (1–9q, `SLG47910 FPGA`)** | **Real FPGA** (`FPGA_RESIDENT`) | `SLG47910` (`sqc_quantum.bin`) + `ESP32-S3` |
 | **Quantum Computer (10–12q, `FPGA Tiled`)** | **Real FPGA + MCU** (`FPGA_TILED`) | `SLG47910` tiles + `ESP32-S3` SRAM |
 | **Quantum Computer (`ESP32-S3 CPU`)** | **Real MCU** (`ESP32_SW`) | `ESP32-S3FN8` (`Q2.14` reference) |
-| **Host and browser f64** | Python on the local server or JavaScript in the browser | Neither requires the board |
+| **Reference calculations** | Python or JavaScript compares the received state to a floating-point reference | Available with a board session |
 | **Pulse Board LED** | **Real FPGA** | `SLG47910` 9q burst + `cyc_cnt` |
 | **Verify FPGA vs ESP32** | **Real FPGA vs Real MCU** | Side-by-side bit-exact check |
 | **Optical Bench (all 6 experiments)** | Host UI / Python simulation | None (educational physics sandbox) |
@@ -346,8 +346,8 @@ The GHZ-10 row reports medians from the updated firmware. Other timings are earl
 
 ## 11. Honesty Guarantee — Wire Trace, Verify & Guide Mode
 
-- **Hardware errors.** Studio reports connection or firmware errors if a board request fails. Select browser or Python simulation explicitly to run without the device.
+- **Hardware errors.** Studio reports connection or firmware errors if a board request fails. Check for the UART label on the back, close other serial clients and reconnect the board.
 - **Wire trace.** View up to 20 decoded bytes per direction, frame lengths, CRC bytes, sequence numbers and round-trip timing. The preview omits COBS encoding.
 - **`Pulse Board LED`:** Sends a burst of 9-qubit gates (`2,510,848` FPGA cycles, `992.17 ms` measured) so you can physically watch the FPGA busy LED blink.
 - **Verify FPGA vs ESP32.** The comparison checks all `2^n` raw pairs by index. The display limit of 64 states only affects the result table. Extra outcomes contribute to the Other count and probability.
-- **Guide Mode.** A 14-step walkthrough introduces all three labs.
+- **Guide Mode.** Run a Bell pair on the FPGA, read the shot histogram, take one sample and compare the FPGA result with the ESP32. The guide also suggests a three-wire example.

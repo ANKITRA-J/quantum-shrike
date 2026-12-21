@@ -1,6 +1,7 @@
 /* SQC-1 Web Serial transport. Framing matches common/sqc_protocol.h. */
 'use strict';
 const ShrikeSerial = (() => {
+  const uart = Object.freeze({usbVendorId:0x1a86, usbProductId:0x55d4});
   const names = {
     16:'HELLO', 17:'LOAD_FPGA', 33:'READ_RESULTS', 34:'GET_METRICS', 35:'Q_RUN_V2',
     48:'NTT', 49:'INTT', 51:'ML_KEM', 52:'SLH_DSA', 255:'ERROR'
@@ -67,12 +68,18 @@ const ShrikeSerial = (() => {
       this.tail = Promise.resolve();
     }
     async open() {
+      const info = this.port.getInfo();
+      if (info.usbVendorId===0x303a)
+        throw Error('That is the ESP32 debug socket. Move the cable to the port marked UART on the back.');
+      if (info.usbVendorId!==uart.usbVendorId || info.usbProductId!==uart.usbProductId)
+        throw Error('Wrong USB device. Select USB Single Serial (CH9102) on the Shrike-Fi.');
       try {
         await this.port.open({baudRate:115200, dataBits:8, stopBits:1, parity:'none', flowControl:'none', bufferSize:8192});
       } catch {
         throw Error('Cannot open USB. Close local Studio, serial monitors and other tabs using this port, then reconnect.');
       }
       try {
+        this.opened = true;
         // The CH9102 bridge uses these lines for ESP32 reset and boot mode.
         if (this.port.setSignals) await this.port.setSignals({dataTerminalReady:false,requestToSend:false});
         this.writer = this.port.writable.getWriter();
@@ -129,7 +136,7 @@ const ShrikeSerial = (() => {
       await this.pump;
       try { await this.writer?.abort(); } catch {}
       this.writer?.releaseLock();
-      try { await this.port.close(); } catch {}
+      try { if (this.opened) await this.port.close(); } catch {}
     }
     // One job owns image selection, all state chunks and metrics together.
     exclusive(job) {
@@ -178,10 +185,12 @@ const ShrikeSerial = (() => {
     }
     async hello(timeout) {
       const b = await this.send(16,[],timeout);
-      if (b.length!==7 || b[0]!==1 || b[2]!==0 || ![0,0x50,0x51].includes(b[1]))
+      if (b.length!==7 || b[0]!==1 || b[2]!==0 || !view(b).getUint32(3,true) || view(b).getUint32(3,true)>524288)
         throw Error('Unexpected board response. Choose the Shrike-Fi UART port.');
+      if (![0x50,0x51].includes(b[1]))
+        throw Error('No supported FPGA image. Install the full firmware kit, including both FPGA files.');
       this.info = {connected:true, port:'USB · 115200 baud', fpga:b[1],
-        fpga_name:({0:'No image',80:'ML-KEM',81:'Quantum'})[b[1]], free_sram:view(b).getUint32(3,true)};
+        fpga_name:({80:'ML-KEM',81:'Quantum'})[b[1]], free_sram:view(b).getUint32(3,true)};
       return this.info;
     }
     async select(id) {
@@ -191,6 +200,6 @@ const ShrikeSerial = (() => {
         throw Error('The FPGA did not load the requested image.');
     }
   }
-  return {Link,packet,encode,decode,view,hex};
+  return {uart,Link,packet,encode,decode,view,hex};
 })();
 if (typeof module!=='undefined') module.exports = ShrikeSerial;

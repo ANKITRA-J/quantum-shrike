@@ -70,3 +70,49 @@ button[draggable],td[draggable=true] { cursor:grab; }
   .usbCopy {flex-basis:calc(100% - 42px)}
   #usbHelpBtn {margin-left:auto}
 }
+
+.brand img {filter:invert(1); height:auto}
+.locked .modes,.locked .hw-status button,.locked main > :not(#usbPanel),
+.locked #tourOverlay,.locked #traceDrawer,#usbPanel.connected #setup {display:none!important}
+.locked #usbPanel {max-width:770px; margin:clamp(16px,7vh,88px) auto; padding:clamp(16px,3vw,36px); background:#101925}
+.locked #usbTitle {display:none}
+#setup {display:grid;grid-template-columns:150px 1fr;gap:clamp(20px,4vw,44px);align-items:center;
+  padding-bottom:28px; margin-bottom:20px; border-bottom:1px solid #304152; line-height:1.6;font-size:15px}
+#setup h1 {font-size:clamp(23px,3vw,31px);line-height:1.15;letter-spacing:-.025em;margin:0 0 24px}
+#setup ol {padding-left:20px}
+#setup li {padding-left:6px;margin-bottom:12px}
+#setup li::marker,.boardBack strong,#setup a {color:#82e4c4}
+#setup p,#setup li {color:#c3d0dd}
+#setup b {color:white;font-weight:600}
+#setup a {font-size:14px;text-underline-offset:4px;display:inline-block;margin-right:14px}
+.boardBack {width:100%;margin:auto}
+.boardBack img {display:block;width:100%;height:auto}
+.boardBack div {display:flex;justify-content:space-between;margin-top:8px;font-size:13px;color:#a7b5c6}
+.locked #usbConnect {padding:11px 20px;font-size:14px}
+.locked #usbStatus,#usbHelp {font-size:14px}
+#usbHelp li {margin-bottom:7px}
+#tourCard {position:fixed; z-index:92; right:18px;bottom:18px; width:min(385px,calc(100% - 36px));
+  background:#f6f8f6; color:#132c2b; padding:20px; border:1px solid #98b8ac; border-radius:7px;box-shadow:0 8px 30px #0005;
+  max-height:46vh;overflow:auto}
+#tourTitle {font-size:18px; margin:0 0 8px}
+#tourText {font-size:14px; line-height:1.55;margin:0 0 15px}
+#tourCard .tour-foot {display:flex; align-items:center; justify-content:space-between; gap:5px; flex-wrap:wrap}
+#tourCard .hint {color:#415756}
+#tourCard button {background:transparent;color:inherit;border-color:#b4c5be}
+#tourCard button.primary {color:white; background:#116651; border-color:#116651}
+.guide-target {outline:2px solid #65ecce!important;outline-offset:3px}
+.guiding main {padding-bottom:45vh}
+@media(max-width:780px) {
+  #setup {grid-template-columns:88px 1fr;gap:16px;font-size:14px}
+  .boardBack div {font-size:11px}
+  #tourCard {bottom:8px;right:8px;width:calc(100% - 16px);padding:14px}
+  .guide-target {scroll-margin-bottom:35vh}
+}
+@media(max-width:540px) {
+  #setup {display:block;padding-bottom:16px}
+  .boardBack {float:right;width:83px;margin:0 0 8px 14px}
+  #setup h1 {margin-bottom:14px}
+  .locked #usbPanel {margin:8px auto}
+  .locked #usbHelpBtn {margin-left:0}
+  .locked #usbConnect {margin-left:auto}
+}

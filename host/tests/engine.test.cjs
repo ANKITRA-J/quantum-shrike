@@ -1,9 +1,10 @@
 const test=require('node:test');
 const assert=require('node:assert/strict');
 const engine=require('../studio/engine.js');
+const read=body=>engine.readout(body,engine.amplitudes(body.n_qubits,body.uops),performance.now());
 const input={n_qubits:9,uops:Array.from({length:9},(_,target)=>({target,op:4})),shots:1024,seed:42};
 test('readouts preserve total, including states past 64',()=>{
-  const r=engine.simulate(input);
+  const r=read(input);
   assert.equal(r.states.reduce((sum,x)=>sum+x.shots,0)+r.other_shots,1024);
   assert.equal(engine.pick(r.distribution,0.9999),511);
   assert.equal(engine.pick([0,0,1],0),2);
@@ -18,11 +19,11 @@ test('controls and SWAP round trip in OpenQASM',()=>{
   assert.throws(()=>engine.parse('OPENQASM 3.0; qubit[1] q; measure q[0];'));
 });
 test('readout noise leaves ideal states alone',()=>{
-  const r=engine.simulate({...input,n_qubits:2,uops:[],noise:.5});
+  const r=read({...input,n_qubits:2,uops:[],noise:.5});
   assert.deepEqual(r.distribution,[.25,.25,.25,.25]);
   assert.equal(r.bloch_all[0].purity,1);
 });
-test('offline optical teleportation',()=>{
+test('optical model teleportation',()=>{
   for(const state of ['+','-','0','1','i+','T+'])
     assert.equal(engine.optical('teleport',{state}).fidelity,1);
 });

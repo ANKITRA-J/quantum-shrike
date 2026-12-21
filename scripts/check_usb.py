@@ -76,9 +76,21 @@ with sync_playwright() as pw:
         print(page.locator('#verifyBox').inner_text())
 
     try:
+        expect(page.locator('#mode-quantum')).to_be_hidden()
         click('Connect USB')
         wait('#usbTitle', 'connected')
         wait('#originBadge', 'FPGA_RESIDENT')
+        click('Guide mode')
+        click('Run Bell pair')
+        click('See results')
+        click('Take one shot')
+        wait('#shotBox', 'Sample')
+        click('Compare chips')
+        wait('#verifyBox', 'PASS')
+        click('Next')
+        click('Finish')
+        expect(page.locator('#tourOverlay')).to_be_hidden()
+        print("PASS guided Bell pair")
         verify(2)
         page.select_option('#presetSel', 'ghz10')
         wait('#originBadge', 'FPGA_TILED')
@@ -125,6 +137,16 @@ with sync_playwright() as pw:
         click('Disconnect')
         wait('#connPill', 'disconnected')
         expect(page.locator('#usbConnect')).to_be_enabled()
+        expect(page.locator('#mode-quantum')).to_be_hidden()
+        assert not device.is_open
+        click('Connect USB')
+        wait('#usbTitle', 'connected')
+        click('Guide mode')
+        page.evaluate("usbLink.lost('Cable removed')")
+        wait('#usbStatus', 'Cable removed')
+        expect(page.locator('#mode-quantum')).to_be_hidden()
+        expect(page.locator('#tourOverlay')).to_be_hidden()
+        page.wait_for_timeout(300)
         assert not device.is_open
         assert not errors, errors
         print("PASS quantum image restored, USB released, no network traffic")

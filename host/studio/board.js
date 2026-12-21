@@ -63,6 +63,18 @@ const ShrikeBoard = (() => {
     return {raw,result};
   }
 
+  // A bridge ID alone is shared by many unrelated development boards.
+  async function identify(link) {
+    const {raw,result}=await run(link,{backend:'fpga',n_qubits:2,shots:1,seed:42,
+      uops:[{op:4,target:0},{op:1,target:1,ctrl:1}]}).catch(err=>{
+        throw Error('FPGA self-test failed. Check the SQC-1 firmware kit. '+err.message);
+      });
+    const bell=[0,11585,0,0,0,0,0,11585];
+    if (!result.metrics.fpga_cycles || !bell.every((v,i)=>signed(raw,2*i)===v))
+      throw Error('Shrike-Fi FPGA self-test failed. Check the board and install the complete SQC-1 firmware kit.');
+    link.verified=true;
+  }
+
   async function verify(link,body) {
     const fpga=await run(link,{...body,backend:'fpga'});
     const cpu=await run(link,{...body,backend:'esp32'});
@@ -186,9 +198,9 @@ const ShrikeBoard = (() => {
     'quantum/verify':verify,'hw/pulse':pulse,'mlkem/run':ntt,'mlkem/kem':compareKem,
     'slhdsa/demo':slh,'pqc/hybrid':hybrid};
   function request(link,path,body) {
-    if (!link || link.closed) throw Error('Connect the Shrike-Fi over USB first.');
+    if (!link?.verified || link.closed) throw Error('Connect the Shrike-Fi over USB first.');
     if (!Object.hasOwn(jobs,path)) throw Error('This operation requires local Python Studio.');
     return link.exclusive(()=>jobs[path](link,body));
   }
-  return {request,circuitBytes};
+  return {identify,request,circuitBytes};
 })();

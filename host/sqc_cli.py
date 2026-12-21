@@ -23,11 +23,11 @@ def find_ports() -> list[str]:
     return candidates
 
 
-def _open_port(port: str, baud: int):
+def _open_port(port: str, baud: int, *, exclusive=None):
     import time
     import serial  # pyserial
 
-    ser = serial.Serial()
+    ser = serial.Serial(exclusive=exclusive)
     ser.port = port
     ser.baudrate = baud
     ser.timeout = 4.0

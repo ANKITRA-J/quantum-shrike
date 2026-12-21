@@ -237,4 +237,4 @@ The host check includes a vector from [RFC 7748 section 6.1](https://www.rfc-edi
 | **`SLG47910` ML-KEM NTT/INTT Verilog RTL** | [sqc_mlkem_top.v](../fpga/rtl/mlkem/sqc_mlkem_top.v), [modmul_3329.v](../fpga/rtl/mlkem/modmul_3329.v) |
 | **ESP32-S3 FPGA hot-swap & PQC command handlers** | [main.cpp](../firmware/src/main.cpp) |
 | **Pure-Python RFC 7748 `X25519` + Hybrid API + Studio Bridge** | [studio_server.py](../host/studio_server.py) |
-| **Interactive PQC Lab UI & 14-step Guide Mode** | [index.html](../host/studio/index.html) |
+| **PQC lab and circuit guide** | [index.html](../host/studio/index.html) |
