@@ -5,12 +5,12 @@ import shutil
 root = Path(__file__).resolve().parents[1]
 out = root / 'build/site'
 (out / 'studio').mkdir(exist_ok=True, parents=True)
-for name in ('index.html', 'site.js', 'site.css', 'shrike-fi.png'):
+for name in ('index.html', 'site.js', 'site.css', 'shrike-fi.png', 'architecture.png', 'shrike.excalidraw'):
     shutil.copyfile(root / 'site' / name, out / name)
 data = (root / 'docs/data/summary.json').read_text()
 (out / 'measurements.js').write_text('const measurements=' + data.strip() + ';\n')
 (out / 'studio/vendor').mkdir(exist_ok=True)
-for name in ('engine.js', 'workbench.js', 'workbench.css', 'board.js', 'serial.js', 'shrike-back.png', 'vicharak.png',
+for name in ('engine.js', 'workbench.js', 'guide.js', 'workbench.css', 'board.js', 'serial.js', 'shrike-back.png', 'vicharak.png',
              'vendor/sha3.min.js', 'vendor/LICENSE.txt'):
     shutil.copyfile(root / 'host/studio' / name, out / 'studio' / name)
 html = (root / 'host/studio/index.html').read_text()

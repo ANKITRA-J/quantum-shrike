@@ -187,13 +187,14 @@
       <span>SQC-1 Studio</span>
     </div>
     <nav class="modes">
-      <button class="active" onclick="setMode('quantum', this)">Circuit lab</button>
-      <button onclick="setMode('optical', this)">Optical bench</button>
-      <button onclick="setMode('pqc', this)">PQC lab</button>
+      <button class="active" data-lab="quantum" onclick="setMode(this.dataset.lab, this)">Circuit lab</button>
+      <button data-lab="optical" onclick="setMode(this.dataset.lab, this)">Optical bench</button>
+      <button data-lab="pqc" onclick="setMode(this.dataset.lab, this)">PQC lab</button>
     </nav>
     <div class="hw-status">
       <span id="connPill" class="badge"><i class="dot"></i>Checking board...</span>
       <button onclick="startTour()" id="guideBtn">Guide mode</button>
+      <a class="exploreLink" href="https://quantum-shrike.vercel.app/#explorer" target="_blank" rel="noopener">Board explorer ↗</a>
       <button onclick="pulseBoard()" id="pulseBtn" title="Executes a burst of 9-qubit gates on SLG47910 and reads hardware cycles">Pulse Board LED</button>
       <button onclick="toggleTrace()" id="traceBtn">Wire trace</button>
     </div>
@@ -203,19 +204,19 @@
     <div id="usbPanel">
       <div id="setup">
         <div class="boardBack">
-          <img src="shrike-back.png" width="165" height="422" alt="Back of the Shrike-Fi. The UART socket is on the left with the antenna up.">
-          <div><strong>↑ UART</strong><span>Power</span></div>
+          <img src="shrike-back.png" width="165" height="422" alt="Back of the Shrike-Fi with the antenna to the right. Use the upper USB-C socket.">
+          <div><strong>UART →</strong><span>Power →</span></div>
         </div>
         <div>
           <h1>Connect your Shrike-Fi</h1>
           <ol>
-            <li>Turn the board over so you can read the pin labels. Hold the antenna at the top.</li>
-            <li>Plug a USB-C data cable into the socket marked <b>UART</b>. It’s on the left in this back view.</li>
+            <li>Turn the board over so you can see the pin labels. Point the antenna to the right.</li>
+            <li>Plug a USB-C data cable into the socket marked <b>UART</b>. It’s the upper socket in this back view.</li>
             <li id="chooseStep">In desktop Chrome or Edge, select <b>Connect USB</b>. Pick <b>USB Single Serial</b> (CH9102) and confirm.</li>
           </ol>
-          <p>Studio checks the board and runs a two-wire circuit. Choose <b>Guide mode</b> to read the result.</p>
+          <p>Studio checks the board and runs a two-wire circuit. Choose <b>Guide mode</b> for all 21 experiments.</p>
           <a href="https://github.com/ANKITRA-J/quantum-shrike/releases/latest" target="_blank" rel="noopener">Get the firmware kit ↗</a>
-          <a href="https://quantum-shrike.vercel.app/#board">View the board</a>
+          <a href="https://quantum-shrike.vercel.app/#architecture" target="_blank" rel="noopener">How Studio works ↗</a>
         </div>
       </div>
       <div class="usbRow">
@@ -260,7 +261,7 @@
       <div class="panel">
         <div class="row space" style="margin-bottom:8px;">
           <div class="row">
-            <select id="presetSel" onchange="loadPreset(this.value)">
+            <select id="presetSel" onchange="if(tourIdx>=0) endTour(); loadPreset(this.value)">
               <option value="bell">Preset: Bell Pair |Φ+⟩ (2q)</option>
               <option value="ghz3">Preset: GHZ State (3q)</option>
               <option value="hzh">Preset: Interference H·Z·H (1q)</option>
@@ -409,12 +410,12 @@
       <div class="panel">
         <div class="row space">
           <div class="row">
-            <button class="active opt-btn" onclick="setOptical('mzi', this)">Mach–Zehnder</button>
-            <button class="opt-btn" onclick="setOptical('pol', this)">Polarization (Malus)</button>
-            <button class="opt-btn" onclick="setOptical('slit', this)">Double-Slit</button>
-            <button class="opt-btn" onclick="setOptical('teleport', this)">Teleportation</button>
-            <button class="opt-btn" onclick="setOptical('bb84', this)">BB84 QKD</button>
-            <button class="opt-btn" onclick="setOptical('chsh', this)">CHSH Bell Test</button>
+            <button class="active opt-btn" data-experiment="mzi" onclick="setOptical(this.dataset.experiment, this)">Mach–Zehnder</button>
+            <button class="opt-btn" data-experiment="pol" onclick="setOptical(this.dataset.experiment, this)">Polarization (Malus)</button>
+            <button class="opt-btn" data-experiment="slit" onclick="setOptical(this.dataset.experiment, this)">Double-Slit</button>
+            <button class="opt-btn" data-experiment="teleport" onclick="setOptical(this.dataset.experiment, this)">Teleportation</button>
+            <button class="opt-btn" data-experiment="bb84" onclick="setOptical(this.dataset.experiment, this)">BB84 QKD</button>
+            <button class="opt-btn" data-experiment="chsh" onclick="setOptical(this.dataset.experiment, this)">CHSH Bell Test</button>
           </div>
           <span class="badge host"><i class="dot"></i>SIMULATED PHYSICS MODEL</span>
         </div>
@@ -530,11 +531,11 @@
       <div class="panel">
         <div class="row space">
           <div class="row">
-            <button class="active pqc-btn" onclick="setPqc('threat', this)">Threat &amp; Standards</button>
-            <button class="pqc-btn" onclick="setPqc('hybrid', this)">Hybrid key exchange demo</button>
-            <button class="pqc-btn" onclick="setPqc('kem', this)">ML-KEM (FIPS 203)</button>
-            <button class="pqc-btn" onclick="setPqc('ntt', this)">7-Stage NTT</button>
-            <button class="pqc-btn" onclick="setPqc('slh', this)">SLH-DSA (FIPS 205)</button>
+            <button class="active pqc-btn" data-experiment="threat" onclick="setPqc(this.dataset.experiment, this)">Threat &amp; Standards</button>
+            <button class="pqc-btn" data-experiment="hybrid" onclick="setPqc(this.dataset.experiment, this)">Hybrid key exchange demo</button>
+            <button class="pqc-btn" data-experiment="kem" onclick="setPqc(this.dataset.experiment, this)">ML-KEM (FIPS 203)</button>
+            <button class="pqc-btn" data-experiment="ntt" onclick="setPqc(this.dataset.experiment, this)">7-Stage NTT</button>
+            <button class="pqc-btn" data-experiment="slh" onclick="setPqc(this.dataset.experiment, this)">SLH-DSA (FIPS 205)</button>
           </div>
           <span class="badge fpga"><i class="dot"></i>EDUCATIONAL DEMOS</span>
         </div>
@@ -652,14 +653,27 @@
   <!-- GUIDE MODE SPOTLIGHT OVERLAY -->
   <div id="tourOverlay" class="hidden">
     <div id="tourCard" role="region" aria-labelledby="tourTitle" aria-live="polite">
-      <h4 id="tourTitle">Step</h4>
-      <p id="tourText">Description</p>
-      <div class="tour-foot">
-        <span class="hint mono" id="tourCount">1 / 1</span>
-        <div class="row" style="gap:5px;">
-          <button onclick="endTour()">Exit</button>
-          <button id="tourPrev" onclick="moveTour(-1)">Back</button>
-          <button class="primary" id="tourNext" onclick="moveTour(1)">Next</button>
+      <div class="tour-nav">
+        <button id="guideIndex" aria-expanded="false" aria-controls="guideMenu" onclick="toggleGuideMenu()">All 21 experiments</button>
+        <button onclick="endTour()">Exit</button>
+      </div>
+      <div id="guideMenu" hidden></div>
+      <div id="guideStep">
+        <div id="guideName"></div>
+        <h4 id="tourTitle">Step</h4>
+        <p id="tourText">Description</p>
+        <p id="guideResult" hidden></p>
+        <details id="guideWhy">
+          <summary></summary>
+          <p></p>
+        </details>
+        <button id="continueGuide" hidden></button>
+        <div class="tour-foot">
+          <span class="hint mono" id="tourCount">1 / 1</span>
+          <div class="row" style="gap:5px;">
+            <button id="tourPrev" onclick="moveTour(-1)">Back</button>
+            <button class="primary" id="tourNext" onclick="moveTour(1)">Next</button>
+          </div>
         </div>
       </div>
     </div>
@@ -712,6 +726,7 @@
       if (name === 'optical') { drawMzi(); }
     }
     function setOptical(name, btn) {
+      if (tourIdx>=0) endTour();
       for (const id of ['mzi','pol','slit','teleport','bb84','chsh']) document.getElementById('opt-'+id).classList.add('hidden');
       for (const b of document.querySelectorAll('.opt-btn')) b.classList.remove('active');
       document.getElementById('opt-'+name).classList.remove('hidden');
@@ -721,6 +736,7 @@
       if (name === 'slit') drawSlit();
     }
     function setPqc(name, btn) {
+      if (tourIdx>=0) endTour();
       for (const id of ['threat','hybrid','kem','ntt','slh']) document.getElementById('pqc-'+id).classList.add('hidden');
       for (const b of document.querySelectorAll('.pqc-btn')) b.classList.remove('active');
       document.getElementById('pqc-'+name).classList.remove('hidden');
@@ -1198,7 +1214,7 @@
           <div style="background:#090f1d;border:1px solid #264f8a;border-radius:9px;padding:12px;">
             <strong style="color:var(--esp)">${sw.param_name} · ESP32-S3 Software</strong>
             <div class="kv"><span>Shared Secret Match</span><b style="color:${sw.ss_match?'var(--fpga)':'var(--bad)'}">${sw.ss_match?'EXACT MATCH':'BIT-FLIP'}</b></div>
-            <div class="kv"><span>Key / Ciphertext Sizes</span><b>${hw.ek_bytes} / ${hw.dk_bytes} / ${hw.ct_bytes} B</b></div>
+            <div class="kv"><span>Public key / private key / ciphertext</span><b>${hw.ek_bytes} / ${hw.dk_bytes} / ${hw.ct_bytes} B</b></div>
             <div class="kv"><span>Total End-to-End</span><b>${(sw.total_us/1000).toFixed(1)} ms</b></div>
             <div class="mono break hint" style="margin-top:8px;">
               ss_enc = ${sw.ss_enc}<br>ss_dec = ${sw.ss_dec}<br>ss_tmp = ${sw.ss_tampered}
@@ -1233,7 +1249,7 @@
         <div class="kv"><span>1-Bit Tampered Signature Rejected</span><b style="color:${r.tamper_rejected?'var(--fpga)':'var(--bad)'}">${r.tamper_rejected?'PASS':'FAIL'}</b></div>
         <div class="kv"><span>KeyGen / Sign / Verify</span><b>${r.keygen_ms} ms / ${r.sign_ms} ms / ${r.verify_ms} ms</b></div>
         <div class="kv"><span>Hardware SHA-256 Calls (Sign / Verify)</span><b>${r.sha_calls_sign.toLocaleString()} / ${r.sha_calls_verify.toLocaleString()}</b></div>
-        <div class="kv"><span>Public Key vs Signature Size</span><b>32 B vs 17,088 B</b></div>
+        <div class="kv" id="signatureSize"><span>Public Key vs Signature Size</span><b>32 B vs 17,088 B</b></div>
         <div class="bar-row" style="grid-template-columns:130px 1fr 70px;margin-top:10px;"><span>ML-KEM-512 ct</span><div class="bar-track"><div class="bar-fill" style="width:4.5%;background:var(--fpga)"></div></div><span>768 B</span></div>
         <div class="bar-row" style="grid-template-columns:130px 1fr 70px;"><span>SLH-DSA-128f sig</span><div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--esp)"></div></div><span>17,088 B</span></div>
         <div class="analysis-box"><b>Why is SLH-DSA so big?</b> It relies purely on hash functions (SHA-256) with zero lattice math — super conservative security, tiny <b>32-byte</b> public key, but every signature ships Merkle authentication paths + one-time hash chains (17 KB). Compare that to ECDSA-P256 (64 B), RSA-2048 (256 B), and ML-DSA-65 (3,309 B).</div>
@@ -1288,7 +1304,7 @@
             <span class="badge ${r.hybrid_safe?'fpga':'err'}"><i class="dot"></i>${r.hybrid_safe?'MODEL · INTACT':'MODEL · COMPROMISED'}</span>
           </div>
           <div class="mono break hint" style="margin:6px 0;">hybrid_key = ${r.ss_hybrid}<br>X25519 ss  = ${r.ss_x25519} &nbsp;|&nbsp; ML-KEM ss = ${r.ss_mlkem} &nbsp;|&nbsp; ct[0..9] = ${r.ct_preview}...</div>
-          <div class="bar-row" style="grid-template-columns:150px 1fr 80px;"><span>X25519 key material</span><div class="bar-track"><div class="bar-fill" style="width:${pctX}%;background:var(--esp)"></div></div><span>32 B</span></div>
+          <div class="bar-row" id="hybSizes" style="grid-template-columns:150px 1fr 80px;"><span>X25519 key material</span><div class="bar-track"><div class="bar-fill" style="width:${pctX}%;background:var(--esp)"></div></div><span>32 B</span></div>
           <div class="bar-row" style="grid-template-columns:150px 1fr 80px;"><span>Hybrid key material</span><div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--fpga)"></div></div><span>${r.client_material_bytes} B</span></div>
         </div>
         <div class="analysis-box">${r.analysis}</div>`;
@@ -1297,5 +1313,6 @@
 
   </script>
   <script src="workbench.js"></script>
+  <script src="guide.js"></script>
 </body>
 </html>

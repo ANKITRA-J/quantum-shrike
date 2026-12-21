@@ -14,12 +14,12 @@ FPGA-accelerated quantum-state simulator (`sqc_quantum.bin`) and post-quantum cr
 
 [Open Quantum Shrike Studio](https://quantum-shrike.vercel.app/studio/index.html) in desktop Chrome or Edge. If the board already runs this firmware with both FPGA images installed, no local server or flash operation is needed.
 
-1. Use a data cable in the **CH9102 USB-to-UART** socket. With the components facing you and the antenna up, use the **right** socket. On the back you’ll see **UART** on the left. The [Shrike-Fi has two USB-C connectors](https://vicharak-in.github.io/shrike/hardware_overview.html). If you see **USB JTAG/serial debug unit** or `usbmodem101` on this board, move the cable to the other socket.
+1. Point the antenna to the right, as in the [board explorer](https://quantum-shrike.vercel.app/#explorer). Of the [two USB-C sockets](https://vicharak-in.github.io/shrike/hardware_overview.html), use the **lower** one with the components facing you. Flip the board over with the antenna still on the right and you’ll see **UART** by the **upper** socket. Use a data cable. If you see **USB JTAG/serial debug unit** or `usbmodem101` on this board, move the cable to the other socket.
 2. Close serial monitors and stop any local Studio server using the port. Select **Connect USB**, choose **USB Single Serial** (CH9102, `1A86:55D4`) and confirm the browser prompt.
-3. Wait for **Shrike-Fi connected**. Studio checks the firmware and runs a known two-qubit example on the FPGA. Open **Guide mode**, choose **Run Bell pair**, then follow the instructions to read the bars, take a sample and compare both chips.
+3. Wait for **Shrike-Fi connected**. Studio checks the firmware and runs a known two-qubit example on the FPGA. Open **Guide mode** for the current experiment. Choose **All 21 experiments** to jump to a different lesson.
 4. Select **Disconnect** before opening another client. If the cable comes out, the labs lock and you can reconnect without losing circuit edits.
 
-The homepage uses the front view and logo from [Vicharak’s official pinout](https://github.com/vicharak-in/shrike/blob/main/docs/images/shrike_fi_pinouts.svg). Studio shows the [manufacturer’s back view](https://store.vicharak.in/index.php/products/shrike-fi) so you can read the UART label.
+Select labels in the **Front** and **Back** views to identify parts. **Logical view** opens the [path from a circuit to its result](https://quantum-shrike.vercel.app/#architecture). You can also [download the editable Excalidraw diagram](https://quantum-shrike.vercel.app/shrike.excalidraw). The explorer and logo use [Vicharak’s official pinout](https://github.com/vicharak-in/shrike/blob/main/docs/images/shrike_fi_pinouts.svg). Studio shows the [manufacturer’s back view](https://store.vicharak.in/index.php/products/shrike-fi).
 
 [Web Serial](https://developer.chrome.com/docs/capabilities/serial) connects the browser directly to the board at 115200 baud. The hosted page keeps board traffic on your computer. It supports quantum runs, verification, telemetry, the LED pulse and the board PQC demonstrations. The hybrid demo uses browser X25519 and a locally bundled [js-sha3 0.9.3](host/studio/vendor/LICENSE.txt) for the demo combiner. Use local Python Studio for Qiskit, raw K-PKE, or browsers without serial support.
 
@@ -81,7 +81,7 @@ Use `--port DEVICE` to select among multiple CH9102 ports. `--skip-fs` leaves Li
 ```bash
 python3 host/studio_server.py
 ```
-Open [local Studio](http://127.0.0.1:8765/) and wait for the USB check. Choose **Guide mode** to run the Bell pair exercise.
+Open [local Studio](http://127.0.0.1:8765/) and wait for the USB check. Choose **Guide mode** to start with the Bell pair or select any lesson from **All 21 experiments**.
 
 > Tip: The server keeps one persistent USB-UART connection open so the ESP32-S3 does not reset on every click. Stop `studio_server.py` (`Ctrl+C`) before re-flashing the board.
 

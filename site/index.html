@@ -11,7 +11,7 @@
 <header>
   <nav>
     <a class="brand" href="#"><img src="studio/vicharak.png" alt="Vicharak" width="37">Quantum Shrike</a>
-    <div><a href="#board">Hardware</a><a href="#results">Results</a><a href="https://github.com/ANKITRA-J/quantum-shrike">GitHub ↗</a></div>
+    <div><a href="#explorer">Board explorer</a><a href="#architecture">How it works</a><a href="#results">Results</a><a href="https://github.com/ANKITRA-J/quantum-shrike">GitHub ↗</a></div>
   </nav>
 </header>
 <main>
@@ -21,9 +21,9 @@
       <h1>Quantum circuits<br>on Shrike-Fi</h1>
       <p>Build a circuit and run it on your board. The FPGA simulates up to 12 qubits with help from the ESP32-S3.</p>
       <ol>
-        <li>Plug a data cable into <b>UART</b>, the right USB-C socket in the front view.</li>
+        <li>Plug a data cable into <b>UART</b>, <span id="socketTip">the lower USB-C port in this front view.</span></li>
         <li>Open Studio in desktop Chrome or Edge. Select <b>Connect USB</b>, then <b>USB Single Serial</b>.</li>
-        <li>Choose <b>Guide mode</b> for your first circuit.</li>
+        <li>Choose <b>Guide mode</b> to follow any of the 21 experiments.</li>
       </ol>
       <div class="links">
         <a class="cta" href="studio/index.html">Open Studio <b>→</b></a>
@@ -31,24 +31,40 @@
       </div>
       <aside>Requires a Shrike-Fi with SQC-1 firmware and both FPGA images.</aside>
     </article>
-    <figure>
-      <div class="cap"><strong>Board explorer</strong><span>Front view</span></div>
-      <div id="pcb" role="group" aria-label="Select a board part for details">
-        <div class="front">
-          <img src="shrike-fi.png" alt="Vicharak Shrike-Fi with its antenna at the top and two USB-C sockets at the bottom">
+    <figure id="explorer">
+      <div class="cap"><strong>Board explorer</strong>
+        <div class="switch" role="group" aria-label="Board view">
+          <button data-view="front" aria-pressed="true">Front</button>
+          <button data-view="back" aria-pressed="false">Back</button>
+          <button data-view="logic" aria-pressed="false">Logical view</button>
         </div>
-        <button data-chip="antenna" style="--y:5%;--end:48%">Antenna</button>
-        <button data-chip="cpu" class="right" style="--y:23%;--end:44%">ESP32-S3</button>
-        <button data-chip="reset" style="--y:39%;--end:40%">Reset</button>
-        <button data-chip="boot" class="right" style="--y:39%;--end:40%">Boot</button>
-        <button data-chip="fpga" style="--y:53%;--end:47%">FPGA pins</button>
-        <button data-chip="qwiic" class="right" style="--y:81%;--end:37%">Qwiic</button>
-        <button data-chip="power" style="--y:95%;--end:41%">Power</button>
-        <button data-chip="uart" class="right" style="--y:95%;--end:41%">UART</button>
       </div>
+      <div id="pcb" role="group" aria-label="Select a board part for details">
+        <div class="front"><img src="shrike-fi.png" alt="Vicharak Shrike-Fi front, USB sockets on the left and antenna on the right"></div>
+        <svg viewBox="0 0 1000 660" aria-hidden="true"></svg>
+        <div id="labels"></div>
+      </div>
+      <a id="logicView" href="#architecture" hidden><img src="architecture.png" alt="Follow a circuit from the browser to the ESP32 and FPGA. Open the full diagram."></a>
       <figcaption aria-live="polite"><strong id="part"></strong><span id="detail"></span></figcaption>
-      <a class="credit" href="https://github.com/vicharak-in/shrike/blob/main/docs/images/shrike_fi_pinouts.svg">Board image and pinout by Vicharak ↗</a>
+      <div class="cap"><a class="credit" href="https://github.com/vicharak-in/shrike/blob/main/docs/images/shrike_fi_pinouts.svg">Board image by Vicharak ↗</a>
+        <a class="credit" href="#architecture">How it runs ↓</a></div>
     </figure>
+  </section>
+  <section id="architecture">
+    <div>
+      <small>FROM CIRCUIT TO RESULT</small>
+      <h2>What happens when I press Run?</h2>
+      <ol>
+        <li><b>Studio</b> turns the gates into instructions. Vercel serves the page. Your browser sends the instructions directly over USB.</li>
+        <li><b>The ESP32-S3</b> reads the packet and chooses a configuration stored in flash. For 10–12 wires, it keeps the full state and sends smaller pieces to the FPGA.</li>
+        <li><b>The FPGA</b> processes gates or helps with ML-KEM. SPI is the local connection between the two chips.</li>
+        <li><b>Back in Studio</b>, the browser reads the board’s numbers, samples the outcomes and draws the bars. The optical bench uses software models.</li>
+      </ol>
+    </div>
+    <div>
+      <a href="architecture.png" target="_blank" rel="noopener"><img src="architecture.png" alt="Studio talks to the ESP32-S3 over USB through the CH9102. The controller uses SPI to send work to the SLG47910 FPGA and returns results to Studio."></a>
+      <div class="diagramLinks"><a href="architecture.png" target="_blank" rel="noopener">Enlarge diagram ↗</a><a href="shrike.excalidraw" download>Download Excalidraw ↓</a></div>
+    </div>
   </section>
   <section class="facts">
     <div><b>9</b> FPGA-resident qubits</div>

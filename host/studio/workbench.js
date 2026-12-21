@@ -207,7 +207,8 @@ async function verifyHardware() {
     box.textContent=(r.bit_exact_fpga_vs_esp32?'PASS · bit-exact':'FAIL · '+r.mismatches+' mismatches')+
       ' across '+r.checked+' amplitudes · '+r.n_qubits+'q · '+r.fpga_cycles+' cycles · max Δ vs f64 '+r.fpga_max_err_vs_f64+
       (diff?' · first difference '+diff.label+' FPGA '+diff.fpga+' / ESP32 '+diff.esp32:'');
-  } catch(err) { if(token===verification) box.textContent=err.message; }
+    return true;
+  } catch(err) { if(token===verification) box.textContent=err.message; return false; }
 }
 async function compareQiskit() {
   const token=generation;
@@ -454,80 +455,4 @@ if(staticClient) {
   setAccess(false,'Checking the local USB connection…');
   checkLocal();
   setInterval(checkLocal,4000);
-}
-
-// A short, hands-on lesson. Moving forward waits for the actual board response.
-const lesson=[
-  ['presetSel','Start with two wires','A circuit is a list of instructions for the board. We’ll use a Bell pair, a two-wire example. This loads the example and sets noise to zero. Undo brings back your previous circuit.','Run Bell pair'],
-  ['circuitTbl','Follow the wires','Each row is one simulated quantum bit, or qubit. Read from left to right. H gives the first bit equal chances of 0 and 1. The line from the dot to the circled plus makes the second bit follow the first.','See results'],
-  ['outView','Read the bars','A shot is one sample from the result the board calculated. The two bits should match. Look for 00 and 11, with about half the shots in each bar.','Take one shot'],
-  ['shotBox','Look at one pair','Read the two digits between the brackets. You can click Measure 1 Shot again to sample the same result. Next, compare the calculation on the board’s two chips.','Compare chips'],
-  ['verifyBox','Check the calculation','The FPGA runs the gates in programmable logic. The ESP32 processor runs them again. PASS means both chips returned the same four numbers for this circuit.','Next'],
-  ['presetSel','Try another circuit','Choose GHZ State (3q) to link three wires. Look for 000 and 111. Or choose Empty Circuit, select H, click a wire and press Run Circuit. The Optical bench shows models. The PQC lab runs cryptography examples.','Finish']
-];
-function startTour() {
-  if (!boardReady) return;
-  setMode('quantum',document.querySelector('.modes button'));
-  toggleUSBHelp(false);
-  byId('traceDrawer').classList.add('hidden');
-  byId('tourOverlay').classList.remove('hidden');
-  showStep(0);
-}
-function endTour() {
-  tourIdx=-1;
-  document.querySelector('.guide-target')?.classList.remove('guide-target');
-  byId('tourOverlay').classList.add('hidden');
-  document.body.classList.remove('guiding');
-}
-function showStep(i) {
-  document.querySelector('.guide-target')?.classList.remove('guide-target');
-  if (i>=lesson.length) return endTour();
-  tourIdx=i;
-  const [id,title,description,label]=lesson[i];
-  byId('tourCount').textContent=(i+1)+' / '+lesson.length;
-  byId('tourTitle').textContent=title;
-  byId('tourText').textContent=description;
-  byId('tourPrev').disabled=i===0;
-  byId('tourNext').textContent=label;
-  document.body.classList.add('guiding');
-  byId(id).classList.add('guide-target');
-  byId(id).scrollIntoView({block:'center',inline:'nearest'});
-  byId('tourNext').focus({preventScroll:true});
-}
-async function moveTour(delta) {
-  const i=tourIdx;
-  if (i<0 || !boardReady) return;
-  if (delta<0) return showStep(Math.max(0,i-1));
-  if (i>0 && i<5 && (byId('presetSel').value!=='bell' || !lastResult || stepCursor!==null || lastResult.noise))
-    return showStep(0);
-  const next=byId('tourNext');
-  next.disabled=true;
-  byId('tourPrev').disabled=true;
-  try {
-    if (i===0) {
-      engine.value='fpga';
-      byId('noise').value=0;
-      byId('noiseRate').textContent='0%';
-      setOutView('shots',document.querySelector('#mode-quantum .subtabs button'));
-      next.textContent='Running…';
-      await loadPreset('bell');
-      if (!lastResult) {
-        byId('tourText').textContent=byId('errBanner').textContent || 'Run the example again to continue.';
-        return;
-      }
-    }
-    if (i===2) measureSingleShot();
-    if (i===3) {
-      next.textContent='Comparing…';
-      await verifyHardware();
-    }
-    if (tourIdx===i && boardReady) showStep(i+1);
-  } finally {
-    next.disabled=false;
-    if (tourIdx>=0) {
-      next.textContent=lesson[tourIdx][3];
-      byId('tourPrev').disabled=tourIdx===0;
-      next.focus({preventScroll:true});
-    }
-  }
 }

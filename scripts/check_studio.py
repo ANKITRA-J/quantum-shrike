@@ -23,11 +23,22 @@ with sync_playwright() as pw:
         page.get_by_role("button", name=name, exact=True).click()
     def locked():
         expect(page.locator("#usbPanel")).to_be_visible()
+        expect(page.locator("#guideMenu [data-lesson]")).to_have_count(21)
+        expect(page.locator("#guideBtn")).to_be_hidden()
         expect(page.locator(".modes")).to_be_hidden()
         expect(page.locator("#pulseBtn")).to_be_disabled()
         expect(page.locator("#circuitTbl")).to_be_hidden()
         expect(page.locator("#engineSel option")).to_have_count(3)
         assert page.evaluate("!boardReady && !lastResult && !Shrike.simulate")
+        # Each preset and non-circuit tab has a guide. Trying to start one while locked must do nothing.
+        assert page.evaluate("""() => {
+            const targets=[...document.querySelectorAll('#presetSel option, [data-experiment]')]
+                .map(el=>el.dataset.experiment || el.value).filter(id=>!['empty','custom'].includes(id));
+            return targets.length===21 && new Set(guideOrder).size===21 &&
+              targets.every(id=>guideOrder.includes(id) && lessons[id].steps.length>=3 &&
+                questions[id].every(Boolean) && (startTour(id),tourIdx===-1));
+        }""")
+        expect(page.locator("#tourOverlay")).to_be_hidden()
     page.goto((root / "host/studio/index.html").as_uri() + "?offline&preset=bell")
     locked()
     snap("studio")
@@ -47,6 +58,17 @@ with sync_playwright() as pw:
         expect(page.locator("#part")).to_contain_text("Power")
         page.locator("[data-chip=cpu]").click()
         expect(page.locator("#part")).to_contain_text("ESP32")
+        board = page.locator(".front").bounding_box()
+        assert board["width"] > 2 * board["height"]
+        tap("Back")
+        expect(page.locator("#detail")).to_contain_text("Upper")
+        snap("board-back")
+        tap("Logical view")
+        expect(page.locator("#logicView img")).to_be_visible()
+        assert page.locator("#architecture img").evaluate("img => img.naturalWidth > 0")
+        snap("board-logic")
+        tap("Front")
+        expect(page.locator("#detail")).to_contain_text("Lower")
         page.select_option("#case", "cross10")
         expect(page.locator("#caption")).to_contain_text("9 → 9")
         page.get_by_role("link", name="Open Studio →").click()
@@ -100,9 +122,25 @@ with sync_playwright() as pw:
         expect(page.locator("#originBadge")).to_contain_text("FPGA_RESIDENT")
         assert page.request.post("http://127.0.0.1:8765/api/quantum/run", data={"backend":"host"}).status == 400
         tap("Guide mode")
+        page.locator("#guideWhy summary").click()
+        expect(page.locator("#guideWhy p")).to_be_visible()
         tap("Run Bell pair")
         expect(page.locator("#tourTitle")).to_contain_text("Follow the wires")
         snap("guide")
+        tap("All 21 experiments")
+        expect(page.locator("#guideMenu [data-lesson]")).to_have_count(21)
+        snap("guide-index")
+        tap("Double slit")
+        expect(page.locator("#opt-slit")).to_be_visible()
+        tap("Show 50 dots")
+        expect(page.locator("#slitNLbl")).to_have_text("50")
+        tap("Show 2,000")
+        expect(page.locator("#slitNLbl")).to_have_text("2000")
+        tap("All 21 experiments")
+        tap("Seven-stage transform")
+        expect(page.locator("#pqc-ntt")).to_be_visible()
+        tap("All 21 experiments")
+        tap("Bell pair")
         tap("Exit")
         expect(page.locator("#entropy button").first).to_contain_text("1.000")
         tap("Pin result")

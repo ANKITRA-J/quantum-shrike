@@ -350,4 +350,17 @@ The GHZ-10 row reports medians from the updated firmware. Other timings are earl
 - **Wire trace.** View up to 20 decoded bytes per direction, frame lengths, CRC bytes, sequence numbers and round-trip timing. The preview omits COBS encoding.
 - **`Pulse Board LED`:** Sends a burst of 9-qubit gates (`2,510,848` FPGA cycles, `992.17 ms` measured) so you can physically watch the FPGA busy LED blink.
 - **Verify FPGA vs ESP32.** The comparison checks all `2^n` raw pairs by index. The display limit of 64 states only affects the result table. Extra outcomes contribute to the Other count and probability.
-- **Guide Mode.** Run a Bell pair on the FPGA, read the shot histogram, take one sample and compare the FPGA result with the ESP32. The guide also suggests a three-wire example.
+
+### Using Guide mode
+
+Open the [board explorer](https://quantum-shrike.vercel.app/#explorer) and point the antenna to the right. Check **Front** and **Back** to find the USB-C socket marked UART. **Logical view** traces what happens between pressing Run and seeing results. Open the [full diagram](../site/architecture.png) or its [editable Excalidraw source](../site/shrike.excalidraw).
+
+After Studio confirms the board, **Guide mode** starts with the current experiment. **All 21 experiments** lets you jump to any of the following groups. Each lesson highlights a control, walks through a run and explains what to look for. Open the question below the instructions for an extra explanation, such as why the Bell circuit only shows 00 and 11.
+
+| Lab | Experiments | A good first comparison |
+|---|---|---|
+| Circuit lab (10) | Bell pair, three-wire GHZ, interference, phase rotation, Deutsch–Jozsa, Bernstein–Vazirani, Grover search, Fourier transform, error correction and ten-wire GHZ | Try Bell and then three-wire GHZ. Look for two matching bits and then three. Compare the chips to check every stored number. |
+| Optical bench (6) | Two light paths, polarisation, double slit, teleportation, BB84 and CHSH | Collect 50 simulated dots in the double slit model, then 2,000. Look for the gaps between bright bands. |
+| PQC lab (5) | Migration timeline, ML-KEM, seven-stage NTT, hybrid exchange and SLH-DSA | In the signature lesson, the first check accepts the original signature. The second passes when a one-bit change to the signature is rejected. |
+
+The optical bench and timeline are software models. Circuit lessons use the board, and the guide points out where your computer helps with the cryptography demos. Use only disposable test data. Choose **Continue** for the next lesson or **Finish** to explore the controls yourself. **Exit** or Escape closes the guide.

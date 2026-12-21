@@ -28,7 +28,7 @@ The [CI workflow](../.github/workflows/test.yml) runs the software checks, build
 
 ## Hosted USB client
 
-The browser checks cover the locked editor, legacy offline URLs, cancelled selection, denied access, a busy port, unsupported USB devices, incorrect FPGA results and unavailable Web Serial. Node tests cover split frames, stale replies, bad checksums, unplugging, timeouts and unsupported commands.
+The browser checks cover the horizontal board explorer, UART labels on both faces, the architecture diagram, all 21 guide entries, the locked editor, legacy offline URLs, cancelled selection, denied access, a busy port, unsupported USB devices, incorrect FPGA results and unavailable Web Serial. The live browser check also switches between lessons in all three labs and changes the double slit sample size. Node tests cover split frames, stale replies, bad checksums, unplugging, timeouts and unsupported commands.
 
 For a hardware test of the static build, first close all other USB clients. Install pyserial and Playwright using the steps above and in the README, then run
 
