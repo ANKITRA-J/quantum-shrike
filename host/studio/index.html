@@ -191,6 +191,9 @@
   </style>
   <link rel="stylesheet" href="workbench.css">
   <script src="engine.js"></script>
+  <script src="vendor/sha3.min.js"></script>
+  <script src="serial.js"></script>
+  <script src="board.js"></script>
 </head>
 <body>
   <header>
@@ -212,7 +215,30 @@
   </header>
 
   <main>
-    <div id="errBanner" class="error-banner hidden"></div>
+    <div id="usbPanel" class="hidden">
+      <div class="usbRow">
+        <svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 19V3m-3 3 3-3 3 3M5 10v3l7 4m7-8v2l-7 4"/>
+          <circle cx="5" cy="9" r="1.4"/><circle cx="12" cy="20" r="1.6"/><rect x="17.5" y="6" width="3" height="3"/>
+        </svg>
+        <div class="usbCopy"><strong id="usbTitle">Vicharak Shrike-Fi</strong>
+          <div id="usbStatus" role="status"></div>
+        </div>
+        <button id="usbHelpBtn" class="ghost" aria-controls="usbHelp" aria-expanded="false">USB help</button>
+        <button id="usbConnect" class="primary">Connect USB</button>
+      </div>
+      <div id="usbHelp" class="hidden">
+        <ol>
+          <li>Use a data cable in the board’s <b>CH9102 USB-to-UART</b> socket. If you see “USB JTAG/serial debug unit”, move the cable to the other USB-C socket.</li>
+          <li>Close local Studio, serial monitors and other tabs using the port. Use desktop Chrome or Edge and open Studio directly.</li>
+          <li>Select <b>Connect USB</b>, choose <b>USB Single Serial</b> (CH9102), then confirm. A reset can take a few seconds. Look for FPGA_RESIDENT or FPGA_TILED on the receipt.</li>
+        </ol>
+        The browser talks directly to your board at 115200 baud. No firmware is written.
+        For Qiskit or browsers without Web Serial, use <a href="https://github.com/ANKITRA-J/quantum-shrike#quick-start" target="_blank" rel="noopener">local Python Studio</a>.
+      </div>
+    </div>
+    <div id="pulseResult" role="status" class="hint"></div>
+    <div id="errBanner" role="alert" class="error-banner hidden"></div>
 
     <!-- ============================================================ -->
     <!-- MODE 1: QUANTUM COMPUTER (INTERACTIVE COMPOSER)              -->
@@ -262,7 +288,7 @@
               <option value="tiled">Engine: FPGA Tiled (10–12q)</option>
               <option value="esp32">Engine: ESP32-S3 CPU</option>
               <option value="host">Python · f64</option>
-              <option value="browser">Browser · offline</option>
+              <option value="browser">Browser · simulation</option>
             </select>
             <select id="shotsSel" onchange="runAll()">
               <option value="256">256 shots</option>
@@ -577,7 +603,7 @@
           <button class="primary" onclick="runHybrid()">Run key exchange</button>
         </div>
         <p class="hint">Educational X25519 + ML-KEM demo. The switches set hypothetical outcomes. Sizes include key material only. No TLS connection is established. Use only disposable lab keys.</p>
-        <div id="hybOut" class="hint">Requires the local Studio server and a connected Shrike-Fi.</div>
+        <div id="hybOut" class="hint">Requires a connected Shrike-Fi.</div>
       </div>
 
       <!-- ML-KEM -->
@@ -709,7 +735,8 @@
     // ---- BOARD HEALTH & TRACE ----
     async function refreshHello() {
       try {
-        const r = await fetch('/api/hello').then(x => x.json());
+        if (staticClient && !usbLink) return;
+        const r = staticClient ? usbLink.info : await fetch('/api/hello').then(x => x.json());
         const pill = document.getElementById('connPill');
         if (r.connected) {
           const eng = document.getElementById('engineSel').value;
@@ -717,7 +744,7 @@
           const freeKb = ((r.free_internal_sram || r.free_sram) / 1024).toFixed(0);
           const totKb = r.mcu_sram_total_kb || 512;
           pill.title = `Board: ${r.board || 'Vicharak Shrike-Fi'} | MCU: ${r.mcu || 'ESP32-S3FN8'} (${totKb} KB internal SRAM, ${freeKb} KB free heap, ${r.mcu_flash_mb || 8} MB Flash, ${r.mcu_psram_mb || 0} MB PSRAM) | FPGA: ${r.fpga_chip || 'Renesas SLG47910'} (4 KiB BRAM / 32 kb, 640 B distributed LUTRAM / 5 kb)`;
-          pill.innerHTML = `<i class="dot"></i>Shrike-Fi · ${r.fpga_name} · ${freeKb}/${totKb} KB MCU SRAM`;
+          pill.textContent = (staticClient?'USB':'Shrike-Fi')+' · '+r.fpga_name+' · '+freeKb+' KiB free';
           const memEl = document.getElementById('rcMem');
           if (memEl) memEl.textContent = `MCU ${freeKb}/${totKb} KB SRAM · ${r.mcu_psram_mb||0} MB PSRAM · FPGA 4 KiB BRAM + 640 B LUTRAM`;
           document.getElementById('tracePort').textContent = r.port;
@@ -730,7 +757,7 @@
         pill.className = 'badge err'; pill.innerHTML = `<i class="dot"></i>SERVER ERR`;
       }
     }
-    function onEngineChange() { if (!offline) refreshHello(); runAll(); }
+    function onEngineChange() { refreshHello(); runAll(); }
 
     function toggleTrace(forceOpen) {
       const d = document.getElementById('traceDrawer');
@@ -739,7 +766,7 @@
       if (open) refreshTrace();
     }
     async function refreshTrace() {
-      const r = await fetch('/api/trace').then(x => x.json());
+      const r = staticClient ? {trace:usbLink?.trace} : await fetch('/api/trace').then(x => x.json());
       const rows = r.trace || [];
       document.getElementById('traceBody').innerHTML = rows.length ? `
         <table><thead><tr><th>#</th><th>Time</th><th>Op</th><th>RTT</th><th>Seq</th><th>CRC TX / RX</th><th>TX preview · decoded</th><th>RX preview · decoded</th></tr></thead><tbody>` +
@@ -748,13 +775,10 @@
     }
     async function pulseBoard() {
       showErr('');
-      const r = await fetch('/api/hw/pulse', {method:'POST'}).then(x => x.json());
-      if (r.error) return showErr(r.error);
+      const r = await boardAction('hw/pulse',{},'pulseResult');
+      if (!r) return;
       refreshHello(); refreshTrace();
-      const b = document.getElementById('originBadge');
-      b.className = 'badge fpga'; b.innerHTML = `<i class="dot"></i>PULSED ${r.fpga_cycles.toLocaleString()} CYC`;
-      document.getElementById('rcCycles').textContent = r.fpga_cycles.toLocaleString();
-      document.getElementById('rcTotal').textContent = r.elapsed_ms + ' ms';
+      byId('pulseResult').textContent='LED pulse · '+r.fpga_cycles.toLocaleString()+' FPGA cycles · '+r.elapsed_ms+' ms';
     }
 
     // ---- CIRCUIT MODEL ----
@@ -1156,7 +1180,7 @@
       if (kind === 'teleport') body.state = document.getElementById('tpState').value;
       if (kind === 'bb84') body.eve_rate = +document.getElementById('eveSlider').value / 100;
       if (kind === 'chsh') body.shots = +document.getElementById('chshShots').value;
-      const r = offline ? Shrike.optical(kind, body) : await fetch('/api/protocols/run', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(x=>x.json());
+      const r = staticClient ? Shrike.optical(kind, body) : await fetch('/api/protocols/run', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)}).then(x=>x.json());
       if (kind === 'teleport') {
         document.getElementById('tpRes').innerHTML =
           `<div class="panel" style="margin:0"><div class="kv"><span>Alice Bell Measure</span><b>m0=${r.alice_m0}, m1=${r.alice_m1}</b></div><div class="kv"><span>Bob Classical Fix</span><b>${r.bob_applied}</b></div><div class="kv"><span>State Fidelity</span><b style="color:var(--fpga)">${r.fidelity}</b></div></div>` +
@@ -1176,10 +1200,8 @@
       showErr('');
       const f = document.getElementById('kemFault').value;
       const body = { param_id: +document.getElementById('kemParam').value, mode: 'compare', tamper: f !== 'clean', raw_kpke: f === 'raw', noise: +document.getElementById('kemNoise').value };
-      document.getElementById('kemOut').textContent = 'Hot-swapping to ML-KEM (0x50) and executing KeyGen → Encaps → Decaps on Shrike-Fi...';
-      const resp = await fetch('/api/mlkem/kem', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-      const r = await resp.json();
-      if (!resp.ok || r.error) return showErr(r.error || 'KEM failed');
+      const r = await boardAction('mlkem/kem',body,'kemOut');
+      if (!r) return;
       const hw = r.hw, sw = r.sw;
       document.getElementById('kemOut').innerHTML = `
         <p>Paired test inputs · ${r.paired_match?'Outputs agree':'Outputs differ'} · Disposable lab keys only</p>
@@ -1209,9 +1231,8 @@
 
     async function runNtt() {
       showErr('');
-      const resp = await fetch('/api/mlkem/run', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({mul:+document.getElementById('kMul').value, add:+document.getElementById('kAdd').value})});
-      const r = await resp.json();
-      if (!resp.ok || r.error) return showErr(r.error || 'NTT failed');
+      const r = await boardAction('mlkem/run',{mul:+byId('kMul').value, add:+byId('kAdd').value},'nttMeta');
+      if (!r) return;
       nttStages = r.stages;
       document.getElementById('nttMeta').innerHTML = `<span class="badge fpga"><i class="dot"></i>SLG47910</span> Seven intermediate layers computed on host · Hardware endpoint NTT mismatches vs FIPS 203: <b>${r.ntt_mismatches}/256</b> · INTT roundtrip mismatches: <b>${r.roundtrip_mismatches}/256</b> · ${r.elapsed_ms} ms`;
       drawNtt(); refreshHello();
@@ -1226,10 +1247,8 @@
     }
     async function runSlh() {
       showErr('');
-      document.getElementById('slhOut').textContent = 'Running SLH-DSA-SHA2-128f on ESP32-S3 hardware SHA-256 DMA engine...';
-      const resp = await fetch('/api/slhdsa/demo', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({message:document.getElementById('slhMsg').value})});
-      const r = await resp.json();
-      if (!resp.ok || r.error) return showErr(r.error || 'SLH-DSA failed');
+      const r = await boardAction('slhdsa/demo',{message:byId('slhMsg').value},'slhOut');
+      if (!r) return;
       document.getElementById('slhOut').innerHTML = `
         <div class="kv"><span>Valid Signature Verify</span><b style="color:${r.verify_ok?'var(--fpga)':'var(--bad)'}">${r.verify_ok?'PASS':'FAIL'}</b></div>
         <div class="kv"><span>1-Bit Tampered Signature Rejected</span><b style="color:${r.tamper_rejected?'var(--fpga)':'var(--bad)'}">${r.tamper_rejected?'PASS':'FAIL'}</b></div>
@@ -1263,18 +1282,11 @@
     // ---- HYBRID X25519 + ML-KEM HANDSHAKE ----
     async function runHybrid() {
       showErr('');
-      document.getElementById('hybOut').textContent = 'Running real RFC 7748 X25519 + live Shrike-Fi SLG47910 ML-KEM handshake...';
-      const resp = await fetch('/api/pqc/hybrid', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({
-          param_id:+document.getElementById('hybParam').value,
-          eve_quantum:document.getElementById('hybEveQ').checked,
-          eve_breaks_lattice:document.getElementById('hybEveL').checked,
-          use_fpga:true
-        })
-      });
-      const r = await resp.json();
-      if (!resp.ok || r.error) return showErr(r.error || 'Hybrid handshake failed');
+      const r = await boardAction('pqc/hybrid',{
+        param_id:+byId('hybParam').value, eve_quantum:byId('hybEveQ').checked,
+        eve_breaks_lattice:byId('hybEveL').checked, use_fpga:true
+      },'hybOut');
+      if (!r) return;
       const pctX = ((r.x25519_only_bytes / r.client_material_bytes) * 100).toFixed(1);
       document.getElementById('hybOut').innerHTML = `
         <div class="two-col" style="margin-bottom:10px;">
@@ -1306,7 +1318,7 @@
 
     // ---- INTERACTIVE GUIDE MODE (SPOTLIGHT TOUR) ----
     const TOUR_STEPS = [
-      { sel:'#connPill', title:'1. Check Live Shrike-Fi Status & Memory', text:'Shows live connection to your Vicharak Shrike-Fi (ESP32-S3FN8 + Renesas SLG47910). Hover to see the real memory split: 512 KB MCU internal SRAM (free heap shown), 8 MB Flash, 0 MB PSRAM on base board, plus 4 KiB FPGA BRAM and 640 B distributed LUTRAM.' },
+      { sel:'#connPill', title:'1. Check Live Shrike-Fi Status & Memory', text:'For Web Serial, select Connect USB and choose the CH9102 UART port. This badge shows live connection to your Vicharak Shrike-Fi (ESP32-S3FN8 + Renesas SLG47910). Hover to see the real memory split: 512 KB MCU internal SRAM (free heap shown), 8 MB Flash, 0 MB PSRAM on base board, plus 4 KiB FPGA BRAM and 640 B distributed LUTRAM.' },
       { sel:'#pulseBtn', title:'2. Prove the Board Is Alive', text:'Click "Pulse Board LED" to send a burst of 9-qubit gates directly to the SLG47910 FPGA. Its busy LED pulses and the exact hardware clock cycles come back over USB.' },
       { sel:'#presetSel', title:'3. Pick a Real Quantum Circuit', text:'Start with Bell Pair |Φ+⟩ (entanglement), H·Z·H (interference), Grover Search |1011⟩, 5q Bit-Flip QEC, or 10q Tiled GHZ. Every preset loads onto the wire grid below.' },
       { sel:'.palette', title:'4. Place or Modify Gates', text:'Select a gate (H, X, Z, T, CNOT, SWAP, • Ctrl) and click any wire intersection. Click two wires in the same column for CNOT/CZ/SWAP, or right-click any cell to erase.' },

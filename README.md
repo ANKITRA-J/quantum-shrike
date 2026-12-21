@@ -7,19 +7,29 @@ FPGA-accelerated quantum-state simulator (`sqc_quantum.bin`) and post-quantum cr
 - [Current protocol and limits](docs/PROTOCOL.md) · [Original design proposal](docs/SQC-1_SPEC.md)
 - [Testing and replication](docs/TESTING.md) · [Measured results and methods](docs/TECHNICAL_REPORT.md)
 
+## Connect a Shrike-Fi to the hosted Studio
+
+[Open Quantum Shrike Studio](https://quantum-shrike.vercel.app/studio/index.html) in desktop Chrome or Edge. If the board already runs this firmware with both FPGA images installed, no local server or flash operation is needed.
+
+1. Use a data cable in the **CH9102 USB-to-UART** socket. The [Shrike-Fi has two USB-C connectors](https://vicharak-in.github.io/shrike/hardware_overview.html). If you see **USB JTAG/serial debug unit** or `usbmodem101` on this board, move the cable to the other socket.
+2. Close serial monitors and stop any local Studio server using the port. Select **Connect USB**, choose **USB Single Serial** (CH9102, `1A86:55D4`) and confirm the browser prompt.
+3. Wait for the SQC-1 handshake. Studio selects the FPGA and runs the active circuit when it fits the board. Check **FPGA_RESIDENT** or **FPGA_TILED** in the receipt. **Verify FPGA vs ESP32** compares every amplitude. Select **Disconnect** before opening another client.
+
+[Web Serial](https://developer.chrome.com/docs/capabilities/serial) connects the browser directly to the board at 115200 baud. The hosted page keeps board traffic on your computer. It supports quantum runs, verification, telemetry, the LED pulse and the board PQC demonstrations. The hybrid demo uses browser X25519 and a locally bundled [js-sha3 0.9.3](host/studio/vendor/LICENSE.txt) for the demo combiner. Use local Python Studio for Qiskit, raw K-PKE, or browsers without serial support.
+
 ## Try it without a board
 
-Open [host/studio/index.html](host/studio/index.html) from a local checkout. The browser runs circuits with up to 15 wires and 64 gates, along with the optical experiments. Hardware controls are disabled in offline mode. To try this mode on a running Studio server, append `?offline` to its URL.
+Open [host/studio/index.html](host/studio/index.html) from a local checkout. The browser runs circuits with up to 15 wires and 64 gates, along with the optical experiments. The simulator starts before a board is connected. To force simulation only, append `?offline` to the Studio URL.
 
 Use the editor to drag gates, undo changes, load OpenQASM, and save circuits in your browser. Pin two results of the same width to compare their full probability distributions. **Profile ×5** records wall times and individual timing receipts. The [project guide](docs/PROJECT_GUIDE.md) describes the supported gates, noise model and comparisons.
 
 On one Shrike-Fi, median GHZ-10 board time went from **404.27 ms to 45.34 ms**. With serial readback it went from **797.63 ms to 440.09 ms**. All 1,024 amplitudes matched the ESP32 reference on every run. See the [report](docs/TECHNICAL_REPORT.md) for a second workload and the raw samples.
 
-Run `make site` to build the interactive project page, offline Studio and report in `build/site/`. Open `build/site/index.html` locally. The [Pages workflow](.github/workflows/pages.yml) supports manual deployment from `main` after GitHub Pages is configured for Actions.
+Run `make site` to build the interactive project page, Web Serial Studio and report in `build/site/`. Open `build/site/index.html` locally. The [Pages workflow](.github/workflows/pages.yml) supports manual deployment from `main` after GitHub Pages is configured for Actions.
 
 ---
 
-## Board requirements
+## Local setup requirements
 - **Hardware:** Vicharak Shrike-Fi board + USB data cable
 - **Software:**
   - [PlatformIO CLI (`pio`)](https://platformio.org/install/cli) (`pip3 install -U platformio` or `brew install platformio`)
@@ -70,7 +80,7 @@ Useful flags:
 ./scripts/flash.sh --monitor                       # Open 115200-baud serial monitor after flash
 ```
 
-### 4. Launch SQC-1 Studio
+### 4. Launch local Python Studio
 ```bash
 python3 host/studio_server.py
 ```

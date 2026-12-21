@@ -108,9 +108,14 @@ const Shrike = (() => {
     }
     return last;
   }
-  function simulate({n_qubits:n,uops,shots,seed,noise=0}) {
-    const start=performance.now(), amp=amplitudes(n,uops), {r,i}=amp;
+  function simulate(body) {
+    const start=performance.now();
+    return readout(body,amplitudes(body.n_qubits,body.uops),start);
+  }
+  function readout({n_qubits:n,uops,shots,seed,noise=0},amp,start) {
+    const {r,i}=amp;
     const probs=Array.from(r,(v,j)=>v*v+i[j]*i[j]), norm=probs.reduce((a,b)=>a+b,0);
+    if (!(norm>0) || !Number.isFinite(norm)) throw Error('Invalid state norm.');
     const d=probs.map(x=>x/norm);
     if(noise) for(let q=0;q<n;q++) for(let j=0;j<d.length;j++) if(!(j&1<<q)) {
       const k=j|1<<q, delta=noise*(d[k]-d[j]);
@@ -178,6 +183,6 @@ const Shrike = (() => {
     return {alice_m0:z,alice_m1:x,bob_applied:(x?'X ':'')+(z?'Z':'')||'I',
       orig_bloch:bloch(orig,0),bob_bloch:bloch(bob,0),fidelity:+(re*re+im*im).toFixed(6)};
   }
-  return {simulate,pick,validate,amplitudes,wires,names,parse,qasm,optical};
+  return {simulate,readout,pick,validate,amplitudes,wires,names,parse,qasm,optical};
 })();
 if(typeof module!=='undefined') module.exports=Shrike;

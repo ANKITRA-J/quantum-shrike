@@ -73,6 +73,28 @@ with sync_playwright() as pw:
         expect(page.locator("#caption")).to_contain_text("9 → 9")
         page.get_by_text("Open Studio", exact=False).click()
         expect(page.locator("#notice")).to_contain_text("BROWSER_F64")
+        # Test the hosted client without opening any real port or permission prompt.
+        expect(page.locator("#usbConnect")).to_be_visible()
+        page.evaluate("""() => {
+          const choices=[
+            () => {throw new DOMException('Cancelled','NotFoundError')},
+            () => ({getInfo:()=>({usbVendorId:0x303a})}),
+            () => ({getInfo:()=>({usbVendorId:0x1a86}),open(){throw Error('Busy')}})
+          ];
+          Object.defineProperty(navigator,'serial',{value:{requestPort:async()=>choices.shift()()}});
+        }""")
+        for message in ('No port selected', 'ESP32 debug socket', 'Cannot open USB'):
+            tap('Connect USB')
+            expect(page.locator('#usbStatus')).to_contain_text(message)
+            expect(page.locator('#engineSel')).to_have_value('browser')
+            expect(page.locator('#pulseBtn')).to_be_disabled()
+        fallback = browser.new_page()
+        fallback.add_init_script("Object.defineProperty(navigator,'serial',{value:undefined})")
+        fallback.goto((site.parent / 'studio/index.html').as_uri())
+        expect(fallback.locator('#usbStatus')).to_contain_text("desktop Chrome or Edge")
+        expect(fallback.locator('#usbConnect')).to_be_disabled()
+        expect(fallback.locator('#notice')).to_contain_text("BROWSER_F64")
+        fallback.close()
     if args.live:
         page.set_viewport_size({"width":1440,"height":970})
         page.goto("http://127.0.0.1:8765/?offline&preset=grover4")

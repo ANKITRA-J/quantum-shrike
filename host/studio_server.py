@@ -731,7 +731,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             self.wfile.write(data)
             return
 
-        if self.path in ("/engine.js", "/workbench.js", "/workbench.css"):
+        if self.path in ("/engine.js", "/workbench.js", "/workbench.css", "/serial.js", "/board.js", "/vendor/sha3.min.js"):
             data = (HTML_PATH.parent / self.path[1:]).read_bytes()
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", "text/css" if self.path.endswith(".css") else "text/javascript")

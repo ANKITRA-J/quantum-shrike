@@ -26,6 +26,19 @@ python scripts/check_studio.py
 
 The [CI workflow](../.github/workflows/test.yml) runs the software checks, builds both firmware variants and archives the standard application and static site. Hardware tests require an explicit local invocation.
 
+## Hosted USB client
+
+The browser checks cover cancelled selection, a busy port, the debug connector and unavailable Web Serial. Node tests cover split frames, stale replies, bad checksums, unplugging, timeouts and unsupported commands.
+
+For a hardware test of the static build, first close all other USB clients. Install pyserial and Playwright using the steps above and in the README, then run
+
+```sh
+make site
+python scripts/check_usb.py --port /dev/cu.usbserial-XXXXX
+```
+
+Replace the example path with the CH9102 port. The harness runs the built site locally and adapts only the chooser and serial streams to pyserial. Studio performs framing, reads hardware replies, compares all amplitudes for 2, 10 and 12 wires, runs the board PQC checks, and returns to the quantum image on success. It rejects network requests. To test the native permission dialog, follow the [hosted connection steps](../README.md#connect-a-shrike-fi-to-the-hosted-studio) in a desktop browser.
+
 ## Live tests on a configured board
 
 Start Studio with the [updated application](PROTOCOL.md) and both LittleFS images already present. Keep the server on localhost. The lab displays intermediate values and demo keys. Use disposable inputs only.
@@ -41,7 +54,7 @@ python host/live_checks.py
 python scripts/check_studio.py --live
 ```
 
-The regression suite checks FPGA against MCU and floating point at 2, 9, 10, 11 and 12 qubits, full shot counts, concurrent readbacks, high controls, SWAP, 64 operations, NTT/INTT, all three paired ML-KEM parameter sets, hybrid agreement and SLH-DSA verification including a modified message. It switches the active FPGA image in volatile logic and restores the quantum image in a cleanup step. Neither command writes flash.
+The regression suite checks FPGA against MCU and floating point at 2, 9, 10, 11 and 12 qubits, full shot counts, concurrent readbacks, high controls, SWAP, 64 operations, NTT/INTT, all three paired ML-KEM parameter sets, hybrid agreement and SLH-DSA verification including a modified signature. It switches the active FPGA image in volatile logic and restores the quantum image in a cleanup step. Neither command writes flash.
 
 ### Direct serial tests and benchmarks
 

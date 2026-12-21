@@ -36,7 +36,7 @@ test-acvp:
 	gzip -dc ref/acvp.txt.gz | ./ref/build/test_acvp
 
 test-js:
-	node --test host/tests/engine.test.cjs
+	node --test host/tests/*.test.cjs
 
 site:
 	$(PYTHON) scripts/build_site.py

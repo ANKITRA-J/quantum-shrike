@@ -22,7 +22,7 @@ This guide gives the complete visual and conceptual picture of **SQC-1** on the 
 
 ## 1. End-to-End System Architecture
 
-SQC-1 pairs a browser-based laboratory (**SQC-1 Studio**) with a persistent local Python bridge (`host/studio_server.py`) connected over USB-UART to the **Vicharak Shrike-Fi**. The `ESP32-S3FN8` acts as the controller, LittleFS bitstream store, and crypto engine, while dynamically hot-swapping two specialized Verilog personalities onto the `SLG47910` FPGA over 1-bit SPI.
+The [hosted Studio](https://quantum-shrike.vercel.app/studio/index.html) uses Web Serial directly from the browser. The local version uses a Python bridge (`host/studio_server.py`). Both speak the same USB-UART protocol to the **Vicharak Shrike-Fi**. Only one client can own the port at a time. The `ESP32-S3FN8` acts as the controller, LittleFS bitstream store, and crypto engine, while dynamically hot-swapping two specialized Verilog personalities onto the `SLG47910` FPGA over 1-bit SPI.
 
 ```mermaid
 flowchart LR
@@ -47,6 +47,7 @@ flowchart LR
     end
 
     UI <-->|"HTTP JSON\n127.0.0.1:8765"| SRV
+    UI <-->|"Hosted Studio via Web Serial"| PROTO
     SRV --- OPT
     SRV --- X255
     SRV <-->|"USB-UART 115200 baud\nCOBS + CRC-16"| PROTO
@@ -221,7 +222,7 @@ Every panel in SQC-1 Studio clearly distinguishes **hardware execution** from **
 | **Verify FPGA vs ESP32** | **Real FPGA vs Real MCU** | Side-by-side bit-exact check |
 | **Optical Bench (all 6 experiments)** | Host UI / Python simulation | None (educational physics sandbox) |
 | **PQC — Threat & Standards / Mosca Calc** | Host UI interactive model | None (reference & risk calculator) |
-| **PQC — Hybrid `X25519 + ML-KEM`** | **Hybrid** (Host `X25519` + **Real Board `ML-KEM`**) | `SLG47910` (`0x50`) + `ESP32-S3` |
+| **PQC — Hybrid `X25519 + ML-KEM`** | **Hybrid** (Browser or Python `X25519` + **Real Board `ML-KEM`**) | `SLG47910` (`0x50`) + `ESP32-S3` |
 | **PQC — `ML-KEM-{512,768,1024}` & NTT** | **Real FPGA vs Real MCU** | `SLG47910` (`0x50`) + `ESP32-S3` |
 | **PQC — `SLH-DSA-SHA2-128f`** | **Real MCU HW Crypto** | `ESP32-S3` SHA-256 DMA (`esp_sha`) |
 

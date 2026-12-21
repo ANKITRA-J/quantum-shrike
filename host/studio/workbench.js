@@ -1,7 +1,8 @@
 'use strict';
 const byId = id => document.getElementById(id);
-const offline = location.protocol === 'file:' || document.querySelector('meta[name="static-studio"]') ||
-                new URLSearchParams(location.search).has('offline');
+const simulationOnly = new URLSearchParams(location.search).has('offline');
+const staticClient = simulationOnly || location.protocol === 'file:' || !!document.querySelector('meta[name="static-studio"]');
+let usbLink = null;
 const engine = byId('engineSel');
 let historyIndex = -1, generation = 0, verification = 0, latestRun = null;
 const snapshots = [], experiments = [];
@@ -107,12 +108,29 @@ function requestFor(maxCol) {
     throw Error('Use the browser or Python simulator above 12 qubits.');
   return body;
 }
-async function apiPost(path,body) {
-  if(offline) throw Error('This operation needs a local Studio server.');
-  const response=await fetch('/api/quantum/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function studioRequest(path,body) {
+  if (staticClient) {
+    const link=usbLink;
+    const result=await ShrikeBoard.request(link,path,body);
+    if (link!==usbLink) throw Error('USB disconnected');
+    refreshHello();
+    if (!byId('traceDrawer').classList.contains('hidden')) refreshTrace();
+    return result;
+  }
+  const response=await fetch('/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const result=await response.json();
   if(!response.ok || result.error) throw Error(result.error || 'Execution failed');
   return result;
+}
+async function boardAction(path,body,output) {
+  const el=byId(output);
+  el.textContent='Waiting for the board…';
+  try { return await studioRequest(path,body); }
+  catch(err) {
+    el.textContent=err.message;
+    showErr(err.message);
+    return null;
+  }
 }
 function renderEntropy(data) {
   const el=byId('entropy');
@@ -145,7 +163,7 @@ async function executeCircuit(maxCol, repeats=1) {
     for(let i=0;i<repeats;i++) {
       notice(repeats===1?'Running…':'Profiling '+(i+1)+' / '+repeats);
       const start=performance.now();
-      r=body.backend==='browser'?Shrike.simulate(body):await apiPost('run',body);
+      r=body.backend==='browser'?Shrike.simulate(body):await studioRequest('quantum/run',body);
       if(token!==generation) return;
       r.wall_ms=+(performance.now()-start).toFixed(3);
       times.push(r.wall_ms);
@@ -174,7 +192,7 @@ async function verifyHardware() {
   box.textContent='Reading the complete FPGA and CPU states…';
   try {
     if(nQubits>12) throw Error('Standard board verification supports 1–12 wires.');
-    const r=await apiPost('verify',requestFor(stepCursor));
+    const r=await studioRequest('quantum/verify',requestFor(stepCursor));
     if(token!==verification) return;
     const diff=r.first_difference;
     box.textContent=(r.bit_exact_fpga_vs_esp32?'PASS · bit-exact':'FAIL · '+r.mismatches+' mismatches')+
@@ -186,7 +204,7 @@ async function compareQiskit() {
   const token=generation;
   try {
     notice('Checking against Qiskit…');
-    const r=await apiPost('qiskit',requestFor(stepCursor));
+    const r=await studioRequest('quantum/qiskit',requestFor(stepCursor));
     if(token===generation) notice('Qiskit vs Python f64 · '+(r.match?'PASS':'FAIL')+' · '+r.checked+' amplitudes · max Δ '+r.max_error.toExponential(3));
   } catch(err){ if(token===generation) notice(err.message); }
 }
@@ -221,8 +239,9 @@ function restore(body,layout) {
   byId('noise').value=Number.isFinite(body.noise)?body.noise*100:0;
   byId('noiseRate').textContent=byId('noise').value+'%';
   byId('shotsSel').value=[256,1024,4096].includes(body.shots)?body.shots:1024;
-  if(!offline && ['host','browser','fpga','esp32','tiled'].includes(body.backend)) engine.value=body.backend;
-  if(offline) engine.value='browser';
+  if(!staticClient && ['host','browser','fpga','esp32','tiled'].includes(body.backend)) engine.value=body.backend;
+  if(staticClient && usbLink && ['fpga','esp32','tiled'].includes(body.backend)) engine.value=body.backend;
+  if(staticClient && body.backend==='browser') engine.value='browser';
   byId('presetSel').value='custom';
   stepCursor=null;
   invalidate(); renderCircuit(); notice('Loaded '+n+' wires. Check your engine, then click Run Circuit.');
@@ -282,13 +301,128 @@ function pinExperiment() {
 function clearExperiments(){ experiments.length=0; byId('runs').replaceChildren(); byId('experiments').classList.add('hidden'); }
 function exportReport(){download('shrike-experiments.json',JSON.stringify({format:'sqc-report-v1',experiments},null,2));}
 
-if(offline) {
-  engine.value='browser'; engine.disabled=true;
-  const pill=byId('connPill'); pill.className='badge host'; pill.textContent='Offline · browser only';
-  for(const btn of document.querySelectorAll('#pulseBtn,#traceBtn,#qiskit,[onclick="verifyHardware()"],[onclick="toggleTrace(true)"],#mode-pqc button.primary')){
-    btn.disabled=true; btn.title='Requires the local Studio server and board';
+function toggleUSBHelp(open) {
+  byId('usbHelp').classList.toggle('hidden',!open);
+  byId('usbHelpBtn').setAttribute('aria-expanded',String(open));
+}
+function usbControls(connected) {
+  const button=byId('usbConnect');
+  button.textContent=connected?'Disconnect':'Connect USB';
+  button.classList.toggle('primary',!connected);
+  byId('usbPanel').classList.toggle('connected',connected);
+  byId('usbTitle').textContent=connected?'Shrike-Fi connected':'Vicharak Shrike-Fi';
+  for(const opt of engine.options) {
+    opt.disabled=opt.value==='host' || (!connected && opt.value!=='browser');
   }
-  byId('mode-pqc').insertAdjacentHTML('afterbegin','<p class="analysis-box">Offline reading mode. Hardware experiments require the local server and Shrike-Fi.</p>');
+  for(const btn of document.querySelectorAll('#pulseBtn,#traceBtn,[onclick="verifyHardware()"],[onclick="toggleTrace(true)"],#mode-pqc button.primary')){
+    btn.disabled=!connected;
+    btn.title=connected?'':'Connect the Shrike-Fi over USB';
+  }
+  if (connected) {
+    engine.disabled=false;
+    byId('usbStatus').textContent='USB to UART · 115200 baud · Board data stays in this browser.';
+    refreshHello();
+  } else {
+    const pill=byId('connPill');
+    pill.className='badge host';
+    pill.textContent='USB disconnected';
+    pill.title='';
+    byId('rcMem').textContent='—';
+    byId('traceDrawer').classList.add('hidden');
+    byId('traceBody').replaceChildren();
+    byId('tracePort').textContent='—';
+    byId('pulseResult').textContent='';
+    byId('usbStatus').textContent='Use the CH9102 USB-to-UART socket. Choose USB Single Serial when prompted.';
+  }
+}
+function detachUSB(reason) {
+  usbLink=null;
+  usbControls(false);
+  invalidate();
+  renderCircuit();
+  // Preserve the selected hardware engine. Never run a simulated replacement.
+  if (reason) {
+    byId('usbStatus').textContent=reason;
+    showErr(reason);
+  } else {
+    showErr('');
+    notice('Disconnected. Reconnect USB or select Browser · simulation.');
+  }
+}
+async function connectUSB() {
+  const btn=byId('usbConnect');
+  btn.disabled=true;
+  showErr('');
+  let candidate;
+  try {
+    if (usbLink) {
+      const old=usbLink;
+      detachUSB();
+      await old.close();
+      return;
+    }
+    const port=await navigator.serial.requestPort({filters:[
+      {usbVendorId:0x1a86,usbProductId:0x55d4}, {usbVendorId:0x303a,usbProductId:0x1001}
+    ]});
+    if (port.getInfo().usbVendorId===0x303a)
+      throw Error('That is the ESP32 debug socket. Move the cable to the other USB-C socket and choose USB Single Serial (CH9102).');
+    btn.textContent='Connecting…';
+    byId('usbStatus').textContent='Waiting for the SQC-1 firmware. The board may restart…';
+    candidate=new ShrikeSerial.Link(port,message=>{
+      if (usbLink===candidate) detachUSB(message);
+    });
+    await candidate.open();
+    if (candidate.closed) throw Error('Board unplugged while connecting.');
+    usbLink=candidate;
+    toggleUSBHelp(false);
+    usbControls(true);
+    invalidate();
+    renderCircuit();
+    if(nQubits<=12) {
+      engine.value=nQubits>9?'tiled':'fpga';
+      if (!byId('mode-quantum').classList.contains('hidden')) runAll();
+    } else {
+      notice('Connected. Choose a circuit of up to 12 qubits and select the FPGA or ESP32 engine.');
+    }
+  } catch(err) {
+    if(candidate) await candidate.close();
+    usbLink=null;
+    usbControls(false);
+    const message=err.name==='NotFoundError' ? 'No port selected. Check the USB-to-UART cable and choose USB Single Serial.' :
+      err.name==='SecurityError' ? 'Serial permission blocked. Open Studio directly in desktop Chrome or Edge and allow serial access.' : err.message;
+    byId('usbStatus').textContent=message;
+    toggleUSBHelp(true);
+  } finally { btn.disabled=false; }
+}
+
+if(staticClient) {
+  engine.value='browser';
+  byId('qiskit').disabled=true;
+  byId('qiskit').title='Requires local Python Studio with Qiskit';
+  const raw=byId('kemFault').querySelector('[value=raw]');
+  raw.disabled=true;
+  raw.textContent='Raw K-PKE · local Python Studio only';
+  usbControls(false);
+  byId('usbHelpBtn').onclick=()=>toggleUSBHelp(byId('usbHelp').classList.contains('hidden'));
+  byId('usbPanel').classList.toggle('hidden',simulationOnly);
+  const supported=window.isSecureContext && !!navigator.serial?.requestPort && !simulationOnly;
+  byId('usbConnect').disabled=!supported;
+  engine.disabled=true;
+  if(simulationOnly) byId('connPill').textContent='Offline · browser only';
+  else if(!supported) {
+    byId('usbStatus').textContent='Web Serial is unavailable here. Open this page in desktop Chrome or Edge over HTTPS, or use local Studio.';
+  } else {
+    byId('usbConnect').onclick=connectUSB;
+    navigator.serial.addEventListener?.('disconnect',event=>{
+      if (usbLink?.port===event.target) usbLink.lost('USB disconnected. Reconnect the cable and select Connect USB.');
+    });
+    window.addEventListener('pagehide',()=>{
+      if (!usbLink) return;
+      const old=usbLink;
+      detachUSB();
+      old.close();
+    });
+  }
 } else refreshHello();
 refreshLibrary(); calcMosca();
 const preset=new URLSearchParams(location.search).get('preset');
